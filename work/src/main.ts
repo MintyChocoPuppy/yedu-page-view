@@ -1,3 +1,5 @@
+import {Contents} from './contents'
+import {NativeLayer} from './layer'
 import css from './reader.css'
 import {el,icon,btn} from './render'
 import {Layout,Page,mount} from './pages'
@@ -7,7 +9,7 @@ const ROOT='folio-root',CLOSE='folio-close'
 function boot(){
   const existing=document.getElementById(ROOT)
   if(existing){existing.dispatchEvent(new Event(CLOSE));return}
-  const host=el('div');host.id=ROOT
+  const host=el('div');host.id=ROOT;host.dataset.version=VERSION
   const shadow=host.attachShadow({mode:'open'})
   const style=el('style','',css)
   const stage=el('section','stage'),phone=el('div','phone')
@@ -18,10 +20,11 @@ function boot(){
   const viewport=el('div','viewport'),sheet=el('article','folio-page')
   viewport.append(sheet)
   const rail=el('div','track');rail.setAttribute('aria-label','拖动缩略图翻页')
+  const contents=new Contents()
   const nav=el('nav','navigator')
   const first=btn('home','当前已读内容的第一页'),prev=btn('prev','上一页'),next=btn('next','下一页'),last=btn('latest','回到末页并跟随新内容')
   const count=btn('overview-count','查看全部书页','summary','')
-  nav.append(first,prev,count,next,last)
+  nav.append(first,prev,contents.tab,count,next,last)
   const footer=el('div','composer')
   const ask=btn('ask',DEMO?'尝试模拟追问':'回原对话继续提问','ask','ask')
   const arrow=el('span');arrow.append(icon('chevron'))
@@ -35,22 +38,21 @@ function boot(){
   const older=btn('older','载入上一段对话','flat',''),newer=btn('newer','载入下一段对话','flat','')
   older.append('← 载入上一段');newer.append('载入下一段 →')
   more.append(older,newer)
-  mapTop.append(sectionCount,btn('close-map','关闭总览','ic','exit'))
-  map.append(mapTop,more,grid);map.hidden=true
+  mapTop.append(contents.header,sectionCount,btn('close-map','关闭总览','ic','exit'))
+  map.append(mapTop,more,contents.directory,grid);map.hidden=true
   const note=el('aside','sheet'),noteTop=el('div','sheet-top'),noteTitle=el('b'),noteText=el('textarea'),done=btn('save','收起便条','flat','')
   noteText.maxLength=6000;noteText.placeholder='记下这一页的疑问或理解…'
   done.append('完成');noteTop.append(noteTitle,done)
   note.append(noteTop,noteText,el('small','','便条只在本次阅读中保留，退出后清空。'));note.hidden=true
   const toast=el('div','notice');toast.hidden=true;toast.setAttribute('role','status')
-  const focus=el('div','spotlight');focus.hidden=true
-  const resume=btn('resume','返回阅读','resume','resume');resume.hidden=true
   phone.append(head,viewport,nav,rail,footer,map,note,toast)
-  stage.append(phone);shadow.append(style,bench,stage,focus,resume);document.body.append(host)
+  stage.append(phone);shadow.append(style,bench,stage);document.body.append(host)
+  const layer=new NativeLayer(shadow,stage,()=>act('resume'))
   const life=new AbortController(),signal=life.signal
   const layout=new Layout(bench),memos=new Map<string,string>()
   let current=0,following=false,busy=false,dirty=0,toastId=0,streamTimer=0,route=location.pathname
   let panels:Page[]=[],previousPage='',mode:'read'|'native'|'input'='read',wasStreaming=false
-  let thread:HTMLElement|null=null,spot:HTMLElement|null=null,readingStarted=false
+  let thread:HTMLElement|null=null,readingStarted=false
   let noteKey='',virtual=false,slideLock=false
   let blockMap=new Map<string,Block>()
   let frames:{turn:Turn;offset:number;bottom:number}[]=[]
@@ -67,9 +69,8 @@ function boot(){
     host.style.setProperty('--zoom',String(Math.min(innerWidth/393,(innerHeight-gap)/852,1.28)))
   }
   function leave(){
-    life.abort();changes.disconnect();layout.clear()
+    life.abort();changes.disconnect();layer.close();layout.clear()
     for(const id of [dirty,toastId,streamTimer])clearTimeout(id)
-    if(frame)cancelAnimationFrame(frame)
     frames=[];panels=[];blockMap.clear();memos.clear()
     host.remove()
     if(DEMO&&!document.getElementById('folio-reopen')){
@@ -89,15 +90,21 @@ function boot(){
       let t=dest.children[i] as HTMLButtonElement|undefined
       if(!t){t=el('button','thumb');t.dataset.jump=''+(i+1);t.setAttribute('aria-label','第 '+(i+1)+' 页');dest.append(t)}
       const page=panels[i]
-      if(t.dataset.v!==page.id){
-        t.dataset.v=page.id
+      contents.decorate(t,i)
+      const id=page.id+(large&&memos.has(ref(i))?'-note':'')
+      if(t.dataset.v!==id){
+        t.dataset.v=id
         t.replaceChildren()
         // Keep the thin rail light even after reading many replies.
         if(large||Math.abs(i-current)<=20){
           const mini=el('div','mini-page');mini.inert=true;mount(page,mini,true)
           t.append(mini)
         }else t.dataset.v=''
-        if(large)t.append(el('span','',number(i+1)+(memos.has(ref(i))?' · 便条':'')))
+        if(large){
+          const label=el('span','thumb-caption')
+          label.append(el('b','',number(i+1)),el('span','',memos.has(ref(i))?'便条':t.title.split('  ·  ')[1]||''))
+          t.append(label)
+        }
       }
       t.setAttribute('aria-current',String(i===current))
       if(!large)t.tabIndex=i===current?0:-1
@@ -105,6 +112,7 @@ function boot(){
   }
   function paint(rebuild=false,align=true){
     current=Math.max(0,Math.min(panels.length-1,current))
+    contents.update(current)
     const p=panels[current]
     if(p){
       if(p.id!==previousPage)mount(p,sheet)
@@ -127,7 +135,6 @@ function boot(){
     next.disabled=current+1>=panels.length&&!virtual
     memo.classList.toggle('marked',memos.has(ref(current)))
     last.title=busy?'返回生成中的第 '+panels.length+' 页':'回到已载入内容的末页'
-    sectionCount.textContent='全部书页 · '+panels.length
     more.hidden=!virtual
     if(rebuild||rail.childElementCount!==panels.length)updateThumbs(rail)
     else {
@@ -137,7 +144,7 @@ function boot(){
       if(t){t.setAttribute('aria-current','true');t.tabIndex=0}
       if(t&&!t.dataset.v)updateThumbs(rail)
     }
-    if(!map.hidden)updateThumbs(grid,true)
+    if(!map.hidden)refreshMap(align||slideLock)
     if(align&&!slideLock)centerRail()
   }
   function closeNote(){
@@ -149,11 +156,29 @@ function boot(){
   }
   function closeMap(){
     const open=!map.hidden
-    map.hidden=true;grid.replaceChildren()
+    if(open){map.hidden=true;grid.replaceChildren();contents.clear();viewport.inert=false;footer.inert=false}
+    contents.tab.setAttribute('aria-expanded','false')
     if(open)stage.focus({preventScroll:true})
   }
-  function go(index:number,follow=false,align=true){
-    closeNote();closeMap();following=follow
+  function refreshMap(align:boolean){
+    const outline=grid.hidden
+    sectionCount.textContent=outline?contents.count+' 个标题':panels.length+' 页'
+    if(outline)return contents.render(current,align)
+    updateThumbs(grid,true)
+    const active=grid.children[current] as HTMLElement|undefined
+    if(align)active?.scrollIntoView({block:'center',behavior:'instant' as ScrollBehavior})
+    return active
+  }
+  function openMap(outline:boolean){
+    closeNote();following=false;map.hidden=false;grid.hidden=outline
+    viewport.inert=true;footer.inert=true
+    contents.switchView(outline)
+    contents.tab.setAttribute('aria-expanded',String(outline))
+    const row=refreshMap(true)
+    ;(row||contents.book).focus({preventScroll:true})
+  }
+  function go(index:number,follow=false,align=true,keepMap=false){
+    closeNote();if(!keepMap)closeMap();following=follow
     if(index<0||index>=panels.length){
       if(virtual&&panels.length){loadPart(index<0?-1:1);return}
       index=Math.max(0,Math.min(panels.length-1,index))
@@ -196,6 +221,10 @@ function boot(){
       if(!route.includes('/c/')&&location.pathname.includes('/c/'))route=location.pathname
       else {leave();return}
     }
+    if(mode==='native'){
+      if(layer.valid)return
+      hideNative();notify('原组件已被网页更新，已返回书页')
+    }
     const root=findRoot()
     const active=streaming()
     if(root!==thread){
@@ -216,7 +245,7 @@ function boot(){
     if(mode==='input'&&(justStarted||(!virtual&&turns.some(t=>!inputAt.has(t.key)&&t.blocks.some(b=>b.kind==='user'))))){
       hideNative();following=true
     }else if(mode!=='read')return
-    panels=layout.build(blocks)
+    panels=layout.build(blocks);contents.build(panels)
     const idx=(key:string,start=0)=>panels.findIndex(p=>p.parts.some(s=>s.key===key&&s.start===start))
     if(!readingStarted){
       following=busy
@@ -247,43 +276,28 @@ function boot(){
     if(!dirty&&!signal.aborted)dirty=window.setTimeout(sample,120)
   }
   const changes=new MutationObserver(schedule)
-  let frame=0,inputAt=new Set<string>()
-  function highlight(){
-    if(!spot?.isConnected||mode!=='native'){focus.hidden=true;return}
-    const b=spot.getBoundingClientRect()
-    const bounds=thread?.getBoundingClientRect()
-    const left=Math.max(0,b.left-5),top=Math.max(0,bounds?.top||0,b.top-5)
-    const bottom=Math.min(innerHeight,bounds?.bottom||innerHeight,b.bottom+5)
-    focus.hidden=bottom-top<40||b.width<12
-    if(!focus.hidden){
-      focus.style.left=left+'px';focus.style.top=top+'px'
-      focus.style.width=Math.min(innerWidth-left,b.width+10)+'px';focus.style.height=(bottom-top)+'px'
-    }
-  }
-  function highlightSoon(){
-    if(spot&&!frame)frame=requestAnimationFrame(()=>{frame=0;highlight()})
-  }
-  function native(target:HTMLElement|null,writing:boolean){
-    closeNote();closeMap()
-    mode=writing?'input':'native';following=false
-    if(writing)inputAt=new Set(frames.map(f=>f.turn.key))
-    spot=writing?null:target
-    stage.hidden=true;resume.hidden=false
-    resume.replaceChildren(icon('resume'),'返回第 '+(current+1)+' 页')
-    if(writing)target?.focus()
-    else if(target){
-      target.scrollIntoView({block:target.offsetHeight>innerHeight*.85?'start':'center',behavior:'instant' as ScrollBehavior,inline:'nearest'})
-      highlightSoon()
-    }
+  let inputAt=new Set<string>(),openedKey=''
+  function write(){
+    closeNote();closeMap();following=false;mode='input'
+    inputAt=new Set(frames.map(f=>f.turn.key))
+    stage.hidden=true;layer.writing(current+1);composer()?.focus()
   }
   function hideNative(){
-    mode='read';spot=null;resume.hidden=true;focus.hidden=true;stage.hidden=false
+    mode='read';layer.close();stage.hidden=false
     const f=document.activeElement
     if(f instanceof HTMLElement&&f!==host)f.blur()
     stage.focus({preventScroll:true})
   }
   function openBlock(b:Block){
-    if(b.source.isConnected){native(b.target?.isConnected?b.target:b.source,false);return}
+    if(mode!=='read')return
+    following=false;closeNote();closeMap()
+    if(b.source.isConnected){
+      if(!layer.open(b,current+1)){
+        notify('此控件暂时无法在书页上展开');return
+      }
+      mode='native';openedKey=b.key;toast.hidden=true
+      return
+    }
     const entry=frames.find(f=>f.turn.blocks.some(m=>m.key===b.key))
     if(!entry||!thread){notify('请在原对话中载入此组件');return}
     pendingTarget={key:b.key,time:Date.now()}
@@ -291,23 +305,29 @@ function boot(){
   }
   function act(a:string){
     switch(a){
-      case 'prev':go(current-1);break
-      case 'next':go(current+1);break
+      case 'prev':go(current-1,false,true,!map.hidden);break
+      case 'next':go(current+1,false,true,!map.hidden);break
       case 'home':go(0);break
       case 'latest':go(Math.max(0,panels.length-1),true);break
-      case 'overview':case 'overview-count':
-        closeNote();following=false;map.hidden=false;updateThumbs(grid,true)
-        grid.children[current]?.scrollIntoView({block:'center',behavior:'instant' as ScrollBehavior})
-        ;(grid.children[current] as HTMLElement|undefined)?.focus({preventScroll:true})
-        break
+      case 'overview':case 'overview-count':case 'grid-view':openMap(false);break
+      case 'toc':case 'outline-view':openMap(true);break
       case 'close-map':closeMap();break
       case 'note':
         if(!panels.length)break
         following=false;note.hidden=false;noteKey=ref(current);noteText.value=memos.get(noteKey)||''
         noteTitle.textContent='第 '+(current+1)+' 页便条';noteText.focus();break
       case 'save':closeNote();break
-      case 'ask':native(composer(),true);break
-      case 'resume':hideNative();sample();centerRail();break
+      case 'ask':write();break
+      case 'question-prev':layer.step(-1);break
+      case 'question-next':layer.step(1);break
+      case 'resume':{
+        hideNative();sample();centerRail()
+        if(openedKey){
+          const entry=[...sheet.querySelectorAll<HTMLElement>('[data-open]')].find(t=>t.dataset.open===openedKey)
+          entry?.focus({preventScroll:true});openedKey=''
+        }
+        break
+      }
       case 'exit':leave();break
       case 'older':loadPart(-1);break
       case 'newer':loadPart(1);break
@@ -317,8 +337,21 @@ function boot(){
   shadow.addEventListener('click',e=>{
     const n=e.target
     if(!(n instanceof Element))return
-    const t=n.closest<HTMLElement>('[data-act],[data-jump],[data-open]')
+    const t=n.closest<HTMLElement>('[data-act],[data-jump],[data-open],[data-section]')
     if(!t||Date.now()<suppress)return
+    if(t.dataset.section){
+      const key=t.dataset.section,entry=contents.select(key)
+      if(entry){
+        go(entry.page)
+        const title=[...sheet.querySelectorAll<HTMLElement>('.title')].find(x=>x.dataset.key===key)
+        if(title){
+          sheet.querySelectorAll('.landed').forEach(t=>t.classList.remove('landed'))
+          // Replay the location cue even on a repeated jump to the same heading.
+          void title.offsetWidth;title.classList.add('landed')
+        }
+      }
+      return
+    }
     if(t.dataset.act)act(t.dataset.act)
     if(t.dataset.jump)go(Number(t.dataset.jump)-1)
     if(t.dataset.open){
@@ -328,9 +361,9 @@ function boot(){
   })
   let gesture:{start:number;y:number;idx:number;rail:boolean;pid:number}|null=null
   stage.addEventListener('pointerdown',e=>{
-    if(e.button!==0||!e.isPrimary||!note.hidden||!map.hidden)return
+    if(e.button!==0||!e.isPrimary||!note.hidden)return
     const t=e.target as Element
-    if(!t.closest('.viewport,.track'))return
+    if(!t.closest('.viewport,.track')||(!map.hidden&&!t.closest('.track')))return
     gesture={start:e.clientX,y:e.clientY,idx:current,rail:!!t.closest('.track'),pid:e.pointerId}
   })
   stage.addEventListener('pointermove',e=>{
@@ -341,7 +374,7 @@ function boot(){
     const x=28*gesture.idx-delta/Math.max(.1,rail.getBoundingClientRect().width/393)
     rail.scrollLeft=x
     const target=Math.max(0,Math.min(panels.length-1,Math.round(x/28)))
-    if(target!==current)go(target,false,false)
+    if(target!==current)go(target,false,false,true)
   })
   function finish(e:PointerEvent){
     const g=gesture;if(!g||g.pid!==e.pointerId)return
@@ -359,24 +392,24 @@ function boot(){
   stage.addEventListener('pointercancel',finish)
   let lastWheel=0
   stage.addEventListener('wheel',e=>{
-    if(!map.hidden||!note.hidden||e.ctrlKey)return
+    if(!note.hidden||e.ctrlKey||(!map.hidden&&!(e.target as Element).closest('.track')))return
     e.preventDefault()
     const d=Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY
     if(Math.abs(d)<2)return
     if((e.target as Element).closest('.track')){
       rail.scrollLeft+=Math.sign(d)*Math.max(28,Math.min(168,Math.abs(d)*.75))
-      go(Math.round(rail.scrollLeft/28),false,false)
+      go(Math.round(rail.scrollLeft/28),false,true,true)
     }else if(Date.now()-lastWheel>330){lastWheel=Date.now();go(current+Math.sign(d))}
   },{passive:false})
   window.addEventListener('keydown',e=>{
     if(e.defaultPrevented||e.ctrlKey||e.metaKey||e.altKey||e.isComposing)return
     if(mode!=='read'){
-      if(e.key==='Escape'&&mode==='native'&&!document.querySelector('[role=dialog],dialog[open]')){e.preventDefault();act('resume')}
+      if(mode==='native')layer.keyboard(e)
       return
     }
     if(e.key==='Tab'){
-      const layer=!map.hidden?map:!note.hidden?note:phone
-      const controls=[...layer.querySelectorAll<HTMLElement>('textarea,button:not(:disabled),[tabindex="0"]')].filter(n=>
+      const layer=!note.hidden?note:phone
+      const controls=[...layer.querySelectorAll<HTMLElement>('textarea,input,button:not(:disabled),[tabindex="0"]')].filter(n=>
         !n.closest('[hidden],[inert]')&&(!rail.contains(n)||n.getAttribute('aria-current')==='true'))
       const it=controls.findIndex(n=>n===shadow.activeElement)
       if(controls.length&&(it===-1||(it===0&&e.shiftKey)||(it===controls.length-1&&!e.shiftKey))){
@@ -386,8 +419,14 @@ function boot(){
     }
     if(!note.hidden){if(e.key==='Escape')closeNote();e.stopPropagation();return}
     const k=e.key
-    if(k==='Escape'){if(!map.hidden)closeMap();else leave()}
-    else if(!map.hidden)return
+    if(k==='Escape'){if(!map.hidden&&contents.filter.value){contents.filter.value='';refreshMap(true)}else if(!map.hidden)closeMap();else leave()}
+    else if(!map.hidden){
+      if(shadow.activeElement===contents.filter&&k==='Enter'){
+        contents.list.querySelector<HTMLElement>('[data-section]')?.click()
+      }else if(shadow.activeElement!==contents.filter&&['ArrowLeft','ArrowRight','PageUp','PageDown'].includes(k)){
+        act(k==='ArrowLeft'||k==='PageUp'?'prev':'next')
+      }else return
+    }
     else if(k==='Home')act('home')
     else if(k==='End')act('latest')
     else if(k==='ArrowLeft'||k==='PageUp')act('prev')
@@ -396,15 +435,14 @@ function boot(){
     else return
     e.preventDefault();e.stopPropagation()
   },{signal,capture:true})
-  window.addEventListener('resize',()=>{size();highlightSoon()},{signal})
-  window.addEventListener('scroll',highlightSoon,{signal,capture:true,passive:true})
+  window.addEventListener('resize',size,{signal})
   document.addEventListener('input',schedule,{signal,capture:true})
   document.addEventListener('load',schedule,{signal,capture:true})
   host.addEventListener(CLOSE,leave,{once:true})
   function watch(){
     if(signal.aborted)return
     if(location.pathname!==route||!thread?.isConnected||pending||pendingTarget||mode==='input'||busy!==streaming())schedule()
-    if(mode==='native')highlightSoon()
+    if(mode==='native'&&!layer.valid)schedule()
     streamTimer=window.setTimeout(watch,475)
   }
   stage.tabIndex=-1

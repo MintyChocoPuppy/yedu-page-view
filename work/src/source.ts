@@ -1,6 +1,7 @@
-// Live references only. Never mutate ChatGPT's tree or request an unmounted turn.
+// Only read the currently mounted conversation. Overlay ownership is explicit,
+// so a question can open the very same quiz as its score and retry controls.
 export type Kind = 'title' | 'text' | 'user' | 'card' | 'quiz' | 'question' |
-  'media' | 'table' | 'list' | 'code' | 'quote' | 'math' | 'action'
+  'media' | 'diagram' | 'table' | 'list' | 'code' | 'quote' | 'math' | 'action'
 export interface Block {
   key: string
   kind: Kind
@@ -8,6 +9,8 @@ export interface Block {
   target?: HTMLElement
   label?: string
   level?: number
+  diagram?: 'flow'|'illustration'|'grid'
+  quiz?: {card:HTMLElement; questions:HTMLElement[]; index:number}
 }
 export interface Turn { key: string; blocks: Block[]; node: HTMLElement }
 
@@ -27,7 +30,7 @@ const SHELL = [
 ].join(',')
 const BODY = '.markdown,[data-response-body],[data-dil-source-message-id],[data-dil-response]'
 const TURN = [SHELL, USER, ASSISTANT, BODY].join(',')
-const HIDDEN = '[hidden],[aria-hidden="true"],.sr-only,.visually-hidden,#folio-root'
+const HIDDEN = '[hidden],[aria-hidden="true"],.sr-only,.visually-hidden,#folio-root,[data-folio-gap]'
 const IGNORE = [
   HIDDEN, 'script', 'style', 'noscript', 'template', 'nav', '#prompt-textarea', '[role="toolbar"]',
   '[data-message-actions]', '[data-turn-actions]', '[data-testid*="turn-action"]',
@@ -49,6 +52,29 @@ const FORMULA = '.katex-display,.math-display,[data-math-display],math[display="
 const HEADING = 'h1,h2,h3,h4,h5,h6,[role="heading"],[data-d-component="title"],[data-d-component="heading"]'
 const TABLE = 'table,[role="table"],[data-d-component="table"],[data-d-component="grid"]'
 const CODE = 'pre,[data-client-defined-widget="code_block"],[data-d-component="code-block"]'
+
+// DIL has no dedicated "flowchart" tag. Treat only the closest self-contained
+// illustration as a unit. A short SVG between boxes can be a fork, not a picture.
+// Neither arbitrary paragraphs nor a wrapper around an answer qualify.
+function diagramType(el:HTMLElement):Block['diagram']{
+  const kind=el.getAttribute('data-d-component')
+  if(kind==='grid')return 'grid'
+  if(kind!=='box'&&kind!=='row'&&kind!=='col')return
+  const children=[...el.children].filter(c=>!c.matches(HIDDEN))
+  if(children.length<2||!el.textContent?.trim()||
+    children.some(c=>c.matches('h1,h2,h3,h4,h5,h6,p,[role="heading"],[data-d-component="title"]'))||
+    el.querySelector([CARD,CODE,'[data-response-body],.markdown,[data-d-component="radio-group"],[data-d-component="table"],table'].join(',')))return
+  const types=children.map(c=>c.getAttribute('data-d-component')||c.localName)
+  const rows=types.filter(k=>k==='row').length
+  const boxes=types.filter(k=>k==='box').length
+  const grid=types.includes('grid')
+  const directSVG=children.some(c=>c.matches('img[data-d-component="svg"],svg,[data-d-component="svg"]'))
+  const icon=!!el.querySelector('[data-d-component="icon"]')
+  if((directSVG||icon)&&(grid||boxes>=2))return 'flow'
+  if(directSVG&&(rows||types.includes('caption')||boxes))return 'illustration'
+  if(rows>=2&&icon&&children.every(c=>c.matches('[data-d-component="row"],[data-d-component="caption"],[data-d-component="divider"],[data-d-component="box"]')))return 'flow'
+  if(grid&&rows&&children.every(c=>c.matches('[data-d-component="row"],[data-d-component="grid"],[data-d-component="box"]')))return 'grid'
+}
 
 // Scope visibility caching to one read. A previously hidden answer can be revealed later.
 function visibility(exclude = HIDDEN) {
@@ -112,18 +138,53 @@ function identity(node: HTMLElement): string {
   return anonymous.get(node)!
 }
 
-type Emit = (kind: Kind, source: HTMLElement, target?: HTMLElement, level?: number) => void
+type Emit = (kind: Kind, source: HTMLElement, target?: HTMLElement, level?: number, quiz?:Block['quiz']) => void
+
+const chapter=/^(?:第[〇零一二三四五六七八九十百千万两\d]+\s*[编篇章部卷]|[一二三四五六七八九十百千]+[、．.]\s*\S|(?:chapter|part)\s+(?:[ivxlcdm]+|\d+)\b)/i
+const section=/^(?:第[〇零一二三四五六七八九十百两\d]+\s*节|[（(][一二三四五六七八九十百]+[）)])/u
+const point=/^(?:[（(]\d+[）)]|[①-⑳])/u
+const decimal=/^(\d{1,3}(?:[.．]\d{1,3})+)(?:\s+|[、.．]|(?=[\u4e00-\u9fff]))/u
+const numberHeading=/^\d{1,3}(?:[、)）]|[.．](?!\d))/u
+// Use hierarchy relative to each response. Markdown often begins at H2, while
+// DIL can give both a numbered chapter and a subsection the same HTML tag.
+function headingReader(){
+  let base=0, chinese=false, nested=false
+  return (el:HTMLElement,formal:boolean)=>{
+    const text=el.textContent?.replace(/\s+/g,' ').trim()||''
+    if(!text)return 0
+    if(!formal){
+      const bold=el.matches('b,strong')||[...el.children].some(c=>
+        c.matches('b,strong')&&c.textContent?.replace(/\s+/g,' ').trim()===text)
+      // A bold lead-in followed by prose, a list item or a sentence isn't a section.
+      if(text.length>55||/[。；;！!]$/.test(text)||el.querySelector('br,button,img,code,svg,math')||
+        (!bold&&!(chapter.test(text)||section.test(text))))return 0
+      if(!bold&&/[，。；：,;:]/.test(text))return 0
+    }
+    const size=el.getAttribute('data-d-size')?.toLowerCase()||''
+    const htmlLevel=Number(el.getAttribute('aria-level'))||(/^H[1-6]$/.test(el.tagName)?Number(el.tagName.slice(1)):0)
+    const raw=htmlLevel||({xl:1,'2xl':1,lg:2,md:3,sm:4} as Record<string,number>)[size]||0
+    if(!base&&raw)base=raw
+    const level=raw?Math.max(1,Math.min(6,raw-(base||1)+1)):chinese?2:formal?1:2
+    if(chapter.test(text)){chinese=true;nested=false;return 1}
+    if(section.test(text)){nested=true;return 2}
+    const chain=decimal.exec(text)
+    if(chain)return Math.min(6,chain[1].split(/[.．]/).length)
+    if(point.test(text))return Math.max(3,level)
+    if(numberHeading.test(text)&&chinese)return Math.max(nested?3:2,level)
+    return level
+  }
+}
 
 // A quiz's title and submit action must not be repeated on each question. Find the
 // largest wrapper around each group that does not contain another question.
-function splitQuiz(card: HTMLElement, shown: (e: Element) => boolean, emit: Emit): boolean {
+export function quizBoxes(card:HTMLElement,shown:(e:Element)=>boolean=visibility(IGNORE)):HTMLElement[]{
   const candidates = [...card.querySelectorAll<HTMLElement>(GROUP)].filter(el =>
     shown(el) && !el.closest(SEGMENTS) && (!el.matches('fieldset') || !!el.querySelector('input[type="radio"]')))
   const groups = candidates.filter(el => !candidates.some(other => other !== el && other.contains(el)))
-  if (!groups.length) return false
+  if (!groups.length) return []
   // A single choice among graph modes does not make a diagram a quiz.
   if (groups.length === 1 && !card.matches('[data-d-component="quiz"],.demo-quiz,#demo-quiz') &&
-      !groups[0].matches('[data-question],[data-q]')) return false
+      !groups[0].matches('[data-question],[data-q]')) return []
   const questions = new Set<HTMLElement>()
   for (const group of groups) {
     let box = group
@@ -135,18 +196,25 @@ function splitQuiz(card: HTMLElement, shown: (e: Element) => boolean, emit: Emit
     }
     questions.add(box)
   }
+  return [...questions]
+}
+function splitQuiz(card: HTMLElement, shown: (e: Element) => boolean, emit: Emit): boolean {
+  const questions=quizBoxes(card,shown)
+  if(!questions.length)return false
   let before = true
   function parts(node: HTMLElement) {
     if (!shown(node)) return
-    if (questions.has(node)) {
-      emit('question', node, node)
+    const index=questions.indexOf(node)
+    const quiz={card,questions,index}
+    if (index>=0) {
+      emit('question', node, card,undefined,quiz)
       before = false
-    } else if (groups.some(group => node.contains(group))) {
+    } else if (questions.some(group => node.contains(group))) {
       for (const child of node.children) parts(child as HTMLElement)
     } else if (node.matches(CLICK) || node.querySelector(CLICK)) {
-      emit('action', node, node)
+      emit('action', node, card,undefined,quiz)
     } else if (node.textContent?.trim() || node.querySelector(MEDIA)) {
-      emit(before ? 'quiz' : 'text', node, card)
+      emit(before ? 'quiz' : 'text', node, card,undefined,quiz)
     }
   }
   parts(card)
@@ -155,10 +223,12 @@ function splitQuiz(card: HTMLElement, shown: (e: Element) => boolean, emit: Emit
 
 function sample(node: HTMLElement, key: string, shown: (e: Element) => boolean): Block[] {
   const blocks: Block[] = []
-  const emit: Emit = (kind, source, target, level) => {
+  const levelOf=headingReader()
+  const emit: Emit = (kind, source, target, level,quiz) => {
     const block: Block = { key: key + ':' + blocks.length, kind, source }
     if (target) block.target = target
     if (level) block.level = level
+    if (quiz) block.quiz=quiz
     const label = source.getAttribute('aria-label') || source.getAttribute('alt') || source.getAttribute('title')
     if (label) block.label = label
     blocks.push(block)
@@ -174,9 +244,10 @@ function sample(node: HTMLElement, key: string, shown: (e: Element) => boolean):
       return
     }
     if (el.matches(SEGMENTS + ',[data-d-component="radio-group"]')) return emit('card', el, el)
-    if (el.matches(HEADING)) {
-      const level = Number(el.getAttribute('aria-level') || el.tagName.slice(1)) || 2
-      if (el.textContent?.trim()) emit('title', el, undefined, level)
+    const diagram=diagramType(el)
+    if(diagram){
+      emit('diagram',el,el)
+      blocks[blocks.length-1].diagram=diagram
       return
     }
     if (el.matches(TABLE)) return emit('table', el, el)
@@ -187,6 +258,13 @@ function sample(node: HTMLElement, key: string, shown: (e: Element) => boolean):
     if (el.matches(CLICK)) {
       if (el.querySelector('picture,img,canvas,video')) return emit('media', el, el)
       if ((body && el.textContent?.trim()) || el.hasAttribute('data-d-component')) emit('action', el, el)
+      return
+    }
+    if (el.matches(HEADING)) {
+      if (el.textContent?.trim()) {
+        if(user)emit('user',el)
+        else emit('title', el, undefined, levelOf(el,true))
+      }
       return
     }
     // Walk through all layout wrappers, including siblings of a DIL response.
@@ -203,7 +281,8 @@ function sample(node: HTMLElement, key: string, shown: (e: Element) => boolean):
       }
       if ((ownText || [...el.children].some(c => shown(c) && c.textContent?.trim())) &&
           !el.querySelector([CARD, TABLE, CODE, 'iframe'].join(','))) {
-        return emit(user ? 'user' : 'text', el)
+        const level=!user&&paragraph?levelOf(el,false):0
+        return emit(user ? 'user' : level?'title':'text', el,undefined,level)
       }
     }
     for (const child of el.children) visit(child as HTMLElement, body, user)

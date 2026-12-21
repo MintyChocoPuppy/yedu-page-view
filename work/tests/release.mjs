@@ -3,7 +3,9 @@ import {chromium} from 'playwright'
 import {mkdtemp,readFile} from 'node:fs/promises'
 import {resolve} from 'node:path'
 import vm from 'node:vm'
-const ext=resolve('../outputs/页读-Chrome')
+import {fileURLToPath} from 'node:url'
+import {output} from './paths.mjs'
+const ext=fileURLToPath(new URL('页读-Chrome',output))
 const manifest=JSON.parse(await readFile(resolve(ext,'manifest.json'),'utf8'))
 assert.deepEqual(manifest.permissions,['activeTab','scripting'])
 assert(!manifest.host_permissions && !manifest.content_scripts)
@@ -44,6 +46,7 @@ const injection=async()=>page.addScriptTag({content:bundle})
 await page.keyboard.press('Alt+Shift+b')
 try{await shell.waitFor({state:'attached',timeout:1100});console.log('Real extension action shortcut worked')}catch{console.log('No toolbar action in headless. Loading production bundle directly in synthetic test document.');await injection()}
 await hit('home')
+assert.equal(await shell.getAttribute('data-version'),manifest.version)
 await hit('note')
 await shell.locator('.sheet textarea').fill('第一个坐标点。')
 await hit('save')

@@ -6,12 +6,13 @@ import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
 import { build } from 'esbuild'
 
-const packed = new URL('../../outputs/页读-Chrome/reader.js', import.meta.url)
+import {output} from './paths.mjs'
+const packed = new URL('页读-Chrome/reader.js', output)
 const fromFile = existsSync(packed) && !process.argv.includes('--source')
 const reader = fromFile ? readFileSync(packed, 'utf8') : (await build({
   entryPoints: [fileURLToPath(new URL('../src/main.ts', import.meta.url))],
   bundle: true, write: false, target: 'es2021', format: 'iife',
-  loader: { '.css': 'text' }, define: { DEMO: 'false' },
+  loader: { '.css': 'text' }, define: { DEMO: 'false', VERSION: '"source"' },
 })).outputFiles[0].text
 console.log(fromFile ? 'Packed reader.js' : 'In-memory non-demo bundle')
 

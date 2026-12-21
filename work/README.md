@@ -1,24 +1,43 @@
-# 页读 0.1.0 源码与离线测试
+# 页读 0.2.1 源码与离线回归测试
 
-使用 Windows、Node.js 24 和 npm。把此压缩包解压至独立目录，保留 work 子目录的结构。输出默认写入 work 同级的 outputs。所有测试使用合成内容，勿将测试浏览器指向个人配置目录。
+在 Windows 下使用 Node.js 24 和 npm，把源码压缩包解压到单独的目录，保留 work 子目录的结构。测试在独立的 Chromium 和合成页面中运行，无需登录账号。
 
 ```powershell
 Set-Location work
 npm.cmd ci
 $env:PLAYWRIGHT_BROWSERS_PATH = Join-Path $PWD 'browsers'
 node node_modules/playwright/cli.js install chromium
+$env:FOLIO_STAGE = '1'
 npm.cmd test
 ```
 
-仅构建可使用 `npm.cmd run build`。生产包只包含 manifest.json、worker.js、reader.js，在 Chrome 扩展管理页手动加载。单文件演示会内嵌同一阅读器。更新已加载的扩展时，先关闭已打开的阅读器，在 Chrome 的扩展管理页对页读点「重新加载」，再回到需要的对话打开。
+`FOLIO_STAGE=1` 将文件写入 work/stage。正式打包时在 PowerShell 运行下面两行，默认生成 work 同级目录 outputs 下的「页读-Chrome」和「翻页学习·本地演示.html」。
 
-## 结构
+```powershell
+$env:FOLIO_STAGE = '0'
+npm.cmd run build
+```
 
-- src/source.ts 识别可见的消息、DIL 内容及普通 Markdown，将题组拆成题块。
-- src/render.ts 将文字和支持的标记转为被动阅读预览。原网页控制交互行为。数据不写入文件。
-- src/pages.ts 在固定宽度的隔离容器测量内容，保留原始文本顺序，长段落以字素为单位切在页面边界。
-- src/main.ts 处理手动激活、当次会话缓存、翻页、定位原件、临时便条及生成跟随。
-- tests/demo.mjs 验证离线课例。tests/virtual.mjs 模拟七轮按需加载和容器复用。tests/release.mjs 检查权限、域名限制、正式包在临时 Chrome 配置的加载和长段落还原，测试站点由本地路由拦截。若无头浏览器无法发出工具栏快捷键，功能部分直接加载同一打包脚本。
-- 不包含私人对话、账户、浏览器数据、测试截图或安装依赖。
+正式包内只有 manifest.json、worker.js 和 reader.js。每次构建先做 TypeScript 严格检查。版本号从 manifest.json 注入。演示使用相同的阅读器代码和自带的数学课例。已安装的本地扩展在文件更新后需重新加载，请先收起互动层、处理临时便条并退出阅读器。
 
-改版后如网站控件标记变更，优先核对 source.ts 的识别规则。网页版自身能否恢复卸载组件的状态须按控件另行验证。
+## 源码导览
+
+- src/source.ts 扫描已挂载的正文、标题、组合图解和测验。先识别语义完整的组件，再向下处理普通排版容器。题目和末尾操作保留对整组测验的引用。
+- src/render.ts 生成无可执行事件的书页预览，保留有限的格式、布局、图标、图像与选择状态。对齐及宽度来自限定的排版标记。
+- src/pages.ts 在 361 × 652 的逻辑正文框中分页。标题组和首个内容块共同排入，长段落优先在标点附近按完整字素分段，互动预览的高度保持稳定。
+- src/contents.ts 从实际分页结果计算章节树和页码。目录、页码按钮、缩略图和章节标记共用这份索引。
+- src/layer.ts 用浏览器 Popover API 将网页原件临时放到书页上方。原件不换父节点。关闭时撤销占位、标记、样式表和监听器。题目切换在滚动达到极限时仍优先采用明确指定的题号。
+- src/main.ts 管理生成跟随、历史片段加载、翻页和临时便条。扩展只在用户主动调用时启用，没有固定站点权限、对话数据库或外发逻辑。
+
+## 验证范围
+
+| 文件 | 检查内容 |
+| --- | --- |
+| tests/layers.mjs | 原生顶层、遮罩、键盘、切题、同一滚动位置的多道题、父节点事件、iframe 输入状态、组件移除和退出清理 |
+| tests/diagrams.mjs | 分叉连接线、分支末端、配套图例、多行流程图与独立表格、图片和卡片的区别 |
+| tests/chapters.mjs | 12 个混合层级标题、分页和目录一致性、长段内容、搜索、缩略图拖动、无标题回退和追加消息 |
+| tests/demo.mjs | 单文件课例、两种视口、图形切换、滑杆、六题作答反馈和重做、模拟追问与生成回看 |
+| tests/virtual.mjs | 七轮虚拟列表、替换或复用容器、原始控件重载和便条定位 |
+| tests/release.mjs | 权限、域名限制、独立 Chrome 测试配置中的扩展加载、44 次跳页、字素复原和退出清理 |
+
+无头模式下若工具栏快捷键不可用，发行测试会直接注入同一份打包脚本执行功能断言。测试不包含真实对话、账号数据和截图，也不替代人工视觉验收。

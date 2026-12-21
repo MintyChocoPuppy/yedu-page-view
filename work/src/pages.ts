@@ -4,7 +4,7 @@ import type {Block} from './source'
 export const CAP=652, GAP=14
 export type Fragment={key:string,node:HTMLElement,height:number,start:number,version:number}
 export type Page={parts:Fragment[],used:number,id:string}
-type Cached={stamp:string,parts:Fragment[]}
+type Cached={stamp:string,kind:Block['kind'],parts:Fragment[],variant?:{limit:number,parts:Fragment[]}}
 const clone=(node:HTMLElement)=>node.cloneNode(true) as HTMLElement
 // Measurement is independent of viewport zoom. Use a shadow-tree layout box at
 // the fixed line width even while the page rail or the native controls are open.
@@ -16,26 +16,26 @@ export class Layout{
     this.bench.replaceChildren(node)
     return node.offsetHeight+1
   }
-  private cut(block:Block,node:HTMLElement,old:Cached|undefined):Fragment[]{
+  private cut(block:Block,node:HTMLElement,old:Cached|undefined,limit=CAP):Fragment[]{
     const version=++this.version
     const part=(n:HTMLElement,height:number,start=0):Fragment=>({node:n,key:block.key,version,start,height})
     const total=this.height(node)
-    if(node.hasAttribute('data-open')&&(!['text','user','list','quote','title'].includes(block.kind)||node.querySelector('img,video,canvas,iframe'))){
+    if(node.hasAttribute('data-open')&&(block.quiz||!['text','user','list','quote','title'].includes(block.kind)||node.querySelector('img,video,canvas,iframe'))){
       // A revealed answer cannot push later pages down. The full, variable-height
       // card is always available on the original surface, including feedback.
       const reserve=block.kind==='question'?268:0
-      const fixed=old?.parts[0].height??Math.min(CAP,Math.max(total,reserve))
-      const h=Math.min(CAP,fixed)
+      const fixed=(old?.kind===block.kind?old.parts[0].height:undefined)??Math.min(CAP,Math.max(total,reserve))
+      const h=Math.min(limit,fixed)
       node.style.height=h+'px'
       if(total>h+1)node.classList.add('crop')
       return [part(node,h)]
     }
-    if(total<=CAP)return [part(node,total)]
+    if(total<=limit)return [part(node,total)]
     const body=node.querySelector<HTMLElement>('.body')!
     const text=body.textContent||''
     if(!text.trim()||body.querySelector('img,video,svg,table,.range')){
-      markAsOpen(node,block);node.classList.add('crop');node.style.height=CAP+'px'
-      return [part(node,CAP)]
+      markAsOpen(node,block);node.classList.add('crop');node.style.height=limit+'px'
+      return [part(node,limit)]
     }
     // Use exact DOM ranges, keeping inline emphasis and Unicode graphemes.
     const ends:number[]=[]
@@ -63,46 +63,96 @@ export class Layout{
         const f=clone(node)
         f.querySelector('.body')!.replaceChildren(r.cloneContents())
         const h=this.height(f)
-        if(h<=CAP){chosen=part(f,h,offsets[start]);best=mid;lo=mid+1}else hi=mid-1
+        if(h<=(start?CAP:limit)){chosen=part(f,h,offsets[start]);best=mid;lo=mid+1}else hi=mid-1
       }
       if(!chosen){
-        markAsOpen(node,block);node.classList.add('crop');node.style.height=CAP+'px'
-        return [part(node,CAP)]
+        markAsOpen(node,block);node.classList.add('crop');node.style.height=limit+'px'
+        return [part(node,limit)]
+      }
+      // Don't leave a couple of trailing characters alone on the next page.
+      // Prefer a nearby punctuation mark when it doesn't waste much space.
+      const endsAt=offsets.length-1
+      if(best<endsAt&&best-start>45){
+        let stop=best
+        if(endsAt-stop<18)stop=endsAt-18
+        for(let i=stop;i>Math.max(start+22,stop-18);i--){
+          if(/[。！？；，、,.!?;\s）”]/u.test(text.slice(offsets[i-1],offsets[i]))){stop=i;break}
+        }
+        if(stop!==best){
+          const r=document.createRange()
+          if(!start)r.setStart(body,0);else r.setStart(...boundary(offsets[start],true))
+          r.setEnd(...boundary(offsets[stop],true))
+          const f=clone(node);f.querySelector('.body')!.replaceChildren(r.cloneContents())
+          const h=this.height(f)
+          if(h<=(start?CAP:limit)){chosen=part(f,h,offsets[start]);best=stop}
+        }
       }
       result.push(chosen);start=best
     }
     return result
   }
   build(blocks:Block[]):Page[]{
-    const items:Fragment[]=[],seen=new Set<string>()
-    for(const block of blocks){
+    const seen=new Set<string>()
+    const entries=blocks.map(block=>{
       const key=block.key
       seen.add(key)
       const fingerprint=stamp(block)
       let entry=this.cache.get(key)
       if(!entry||entry.stamp!==fingerprint){
         const parts=this.cut(block,makeBlock(block),entry)
-        entry={stamp:fingerprint,parts};this.cache.set(key,entry)
+        entry={stamp:fingerprint,parts,kind:block.kind};this.cache.set(key,entry)
       }
-      items.push(...entry.parts)
-    }
-    this.bench.replaceChildren()
+      return entry
+    })
     for(const k of this.cache.keys())if(!seen.has(k))this.cache.delete(k)
     const pages:Page[]=[]
     let group:Fragment[]=[],h=0
     function finish(){
       if(!group.length)return
-      pages.push({parts:group,used:h,id:group.map(p=>p.version+'-'+p.start).join('_')})
+      pages.push({parts:group,used:h,id:group.map(p=>p.version+'-'+p.start+'-'+p.height).join('_')})
       group=[];h=0
     }
-    for(let i=0;i<items.length;i++){
-      const p=items[i],q=items[i+1]
-      const pair=q&&p.node.classList.contains('title')&&p.height+GAP+q.height<=CAP
-      if(group.length&&(h+GAP+p.height+(pair?GAP+q.height:0)>CAP||
-        (p.node.classList.contains('user')&&p.start===0)))finish()
+    function add(p:Fragment){
+      if(group.length&&h+GAP+p.height>CAP)finish()
       h+=p.height+(group.length?GAP:0);group.push(p)
     }
+    const lead=(i:number)=>['title','quiz'].includes(blocks[i]?.kind)&&entries[i].parts.length===1
+    // A run of headings stays with the first paragraph, diagram or question.
+    // Only the first fragment uses the shorter available height under its title.
+    for(let i=0;i<blocks.length;i++){
+      const b=blocks[i]
+      if(b.kind==='user'&&group.length&&!group.at(-1)?.node.classList.contains('user'))finish()
+      if(!lead(i)){for(const f of entries[i].parts)add(f);continue}
+      let j=i,head=0
+      while(j<blocks.length&&lead(j)){
+        const n=entries[j].parts[0].height
+        if(j!==i&&head+GAP+n>CAP-110)break
+        head+=(head?GAP:0)+n;j++
+      }
+      const hasBody=j<blocks.length&&!lead(j)&&blocks[j].kind!=='user'
+      const body=hasBody?entries[j].parts[0].height:0
+      const height=head+(hasBody?GAP+body:0)
+      const onlyPrompt=group.length>0&&group.every(f=>f.node.classList.contains('user'))
+      const major=b.level===1&&!onlyPrompt
+      const section=b.level===2&&h>=CAP*.58
+      if(group.length&&(major||section||h+GAP+height>CAP))finish()
+      for(let k=i;k<j;k++)add(entries[k].parts[0])
+      if(hasBody){
+        const entry=entries[j],room=CAP-h-GAP
+        let parts=entry.parts
+        if(room>=90&&body>room){
+          if(!entry.variant||entry.variant.limit!==room){
+            entry.variant={limit:room,parts:this.cut(blocks[j],makeBlock(blocks[j]),entry,room)}
+          }
+          parts=entry.variant.parts
+        }
+        for(const f of parts)add(f)
+        j++
+      }
+      i=j-1
+    }
     finish()
+    this.bench.replaceChildren()
     return pages
   }
   clear(){this.cache.clear();this.bench.replaceChildren()}

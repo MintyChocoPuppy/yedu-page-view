@@ -71,6 +71,11 @@ body {font:16px/1.72 system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft
 #demo-form button:disabled {opacity:.45;cursor:default}
 .demo-disclaimer {text-align:center;font-size:12px;color:#b8b8b8;margin:6px auto 0}
 @media(max-width:380px){#demo-conversation{padding-inline:12px}.demo-card,.demo-quiz [data-q]{padding:12px}.demo-header{gap:6px;padding-left:12px}.demo-header b{font-size:15px}.demo-header span{font-size:11px}}
+#demo-branch{padding:16px;margin:16px 0;background:#232329;color:#f2f2f5;border-radius:18px}
+#demo-branch [data-d-has-border]{display:flex;flex-direction:column;align-items:center;gap:3px;padding:9px;border:1px solid #54535d;border-radius:10px}
+#demo-branch [data-d-component=grid]{display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:15px}
+#demo-branch [data-d-component=row]{display:flex;justify-content:center;padding:5px 0}
+#demo-branch svg{display:block}
 </style>
 </head>
 <body>
@@ -86,7 +91,7 @@ body {font:16px/1.72 system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft
             <p data-d-component="text">想象一盏小灯装在摩天轮的边缘。你站在远处，只记录灯比轮心高多少。小灯转一圈，你的笔尖就会上升、下降，再回到原来的高度。</p>
             <p data-d-component="text">如果横向记录转过的角度，纵向记录小灯相对于轮心的高度，画出来的就是一条正弦曲线。<strong>圆上的运动，怎么变成纸上的波？关键在于只取一个方向的坐标。</strong></p>
 
-            <h2 data-d-component="title">先把直角三角形放进圆里</h2>
+            <h2 data-d-component="title">一、先把直角三角形放进圆里</h2>
             <p data-d-component="text">在坐标纸上画一个半径为 1 的圆，圆心放在原点。这就是单位圆。从圆心向右画一条半径，让它逆时针转过角度 θ，端点记为 P。</p>
             <p data-d-component="text">角度小于 90°、大于 0° 时，从 P 向横轴作垂线，就得到一个熟悉的直角三角形。斜边恰好是半径，长度等于 1。于是，正弦等于对边长度除以 1，也就等于 P 的高度。</p>
             <div data-d-component="grid" class="demo-key">
@@ -108,7 +113,7 @@ body {font:16px/1.72 system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft
               <p class="demo-note" id="demo-trace-note">拖动滑杆。金色半径在转，绿色虚线两端始终一样高。</p>
             </section>
 
-            <h2 data-d-component="title">把一整圈摊开</h2>
+            <h2 data-d-component="title">1. 把一整圈摊开</h2>
             <p data-d-component="text">切到「联动」，先把角度拖回 0°。左边的 P 落在圆的最右端，右边的笔尖位于波形起点。它们都恰好在横轴上。</p>
             <p data-d-component="text">慢慢往右拖。左边的点沿圆周转，右边的笔尖却一直向右走。对每一个角度，两点的纵坐标相同，所以一根水平虚线就能把它们连起来。</p>
             <p data-d-component="text"><strong>两个图的横轴各有含义。</strong>左图的横轴表示点在圆上的水平位置，取值从 −1 到 1。右图的横轴表示累计转过的角度，可以从 0° 一直增加到 360°，甚至继续增加。</p>
@@ -125,12 +130,26 @@ body {font:16px/1.72 system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft
             <p data-d-component="text">这五个点很适合用来起草图形。连线时，想一想小灯的运动。它经过圆的最高点时主要在横向移动，高度变化很慢。它经过最左端时主要在竖直方向移动，高度变化最快。</p>
             <p data-d-component="text">因此波峰和波谷附近比较平缓，穿过横轴时比较陡。即使每次都转过同样的角度，竖直方向走过的距离也不一样。</p>
 
-            <h2 data-d-component="title">同样高，下一步却不同</h2>
+            <h2 data-d-component="title">2. 同样高，下一步却不同</h2>
             <p data-d-component="text">回到单位圆，把角度先调到 30°，再调到 150°。两次读数都是 0.5。它们在圆上一个偏右，一个偏左，关于竖轴对称。</p>
             <p data-d-component="text">从这两个位置再各自往前走 15°，就能发现区别。从 30° 走到 45°，高度增至约 0.707。从 150° 走到 165°，高度降至约 0.259。</p>
+            <div id="demo-branch" data-d-component="box" data-d-direction="col" aria-label="转过相同角度后的两条路径">
+              <div data-d-component="box" data-d-has-border data-d-align="center">起点同样高，都为 0.5</div>
+              <div data-d-component="row" data-d-justify="center"><svg data-d-component="icon" width="16" height="16" viewBox="0 0 16 16"><path d="M8 2v12M3 9l5 5 5-5" stroke="currentColor" fill="none" stroke-width="1.5"/></svg></div>
+              <div data-d-component="box" data-d-has-border data-d-align="center">各自逆时针再转 15°</div>
+              <svg data-d-component="svg" width="100%" viewBox="0 0 320 28"><path d="M160 0v12H78v16m82-16h82v16" stroke="#9997a8" stroke-width="1.4" fill="none"/></svg>
+              <div data-d-component="grid">
+                <div data-d-component="grid-item"><div data-d-component="box" data-d-align="center" data-d-has-border>
+                  <strong style="color:rgb(128, 224, 188)">30° → 45°</strong><span>升至 0.707 左右</span>
+                </div></div>
+                <div data-d-component="grid-item"><div data-d-component="box" data-d-align="center" data-d-has-border>
+                  <strong style="color:rgb(249, 189, 126)">150° → 165°</strong><span>降至 0.259 左右</span>
+                </div></div>
+              </div>
+            </div>
             <p data-d-component="text">这也是理解周期的一个好办法。0° 和 180° 时高度都是 0，可一个刚要上升，一个刚要下降。只有走完 360°，才第一次回到相同的位置，并且沿相同的方向继续运动。</p>
 
-            <h2 data-d-component="title">同样的横轴，能装下几圈？</h2>
+            <h2 data-d-component="title">二、同样的横轴，能装下几圈？</h2>
             <p data-d-component="text">让半径转得更快一点。当横轴走到 θ 时，圆上的半径已经转过 nθ。把这时的高度写出来，就得到了 y = sin(nθ)。</p>
             <p data-d-component="text">先猜一下，如果 n 从 1 变成 3，波峰会变高，还是波峰之间的距离会变短？试着拖动下面的滑杆。</p>
             <section data-d-component="card" id="demo-harmonic" class="demo-card" aria-label="五档频率实验">
@@ -154,13 +173,13 @@ body {font:16px/1.72 system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft
             </div>
             <p data-d-component="text">无论转得多快，圆的半径都保持为 1，点的最高位置也始终是 1。转得更快会让波峰挤得更近，却不会让波峰更高。</p>
 
-            <h2 data-d-component="title">换回摩天轮，读懂一条曲线</h2>
+            <h2 data-d-component="title">1. 换回摩天轮，读懂一条曲线</h2>
             <p data-d-component="text">设摩天轮的半径是 10 米，轮心离地 12 米。我们规定从轮心正右侧出发，逆时针转动。把半径和轮心的高度都放回去，小灯离地的高度就变成了 <strong>h = 12 + 10 sin θ</strong>。</p>
             <p data-d-component="text">在顶端，灯比轮心高 10 米，总高度为 22 米。在底端，灯比轮心低 10 米，离地还有 2 米。整条曲线围绕 12 米这条中线上下摆动。</p>
             <p data-d-component="text">如果每圈恰好用时 60 秒，匀速转动 15 秒就到了最高点。第 30 秒回到与轮心等高的位置，第 45 秒到达最低点，第 60 秒回到出发点。</p>
             <p data-d-component="text">以后看到一条正弦波，可以先找中线，再看峰顶离中线有多远，最后量两个相邻波峰的间距。这三个读数分别告诉你运动围绕哪里、摆幅多大、多久重复一次。</p>
 
-            <h2 data-d-component="title">用六道题检验一下</h2>
+            <h2 data-d-component="title">三、用六道题检验一下</h2>
             <p data-d-component="text">每道题只有一个正确选项。选完会立即显示解释，可以修改答案，也可以在最后重新做一遍。</p>
             <section id="demo-quiz" class="demo-quiz" data-client-defined-widget="learning_block" aria-label="正弦波六道练习">
               <div class="demo-quiz-footer">

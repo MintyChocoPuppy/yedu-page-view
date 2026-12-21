@@ -39,6 +39,7 @@ const hiddenSel='script,style,noscript,template,object,embed,link,meta,audio,sou
 const svgCopy=(s:Element):SVGElement|null=>{
   if(!svgTags.has(s.localName))return null
   const d=document.createElementNS(svgNS,s.localName)
+  if(s.getAttribute('data-d-component')==='icon')d.dataset.k='icon'
   for(const a of s.attributes)if(svgAttrs.has(a.name)&&!/(url\s*\(|[<>]|\\)/i.test(a.value))d.setAttribute(a.name,a.value)
   if(s.localName==='svg'&&!s.hasAttribute('viewBox')){
     const w=Number(s.getAttribute('width')),h=Number(s.getAttribute('height'))
@@ -50,7 +51,34 @@ const svgCopy=(s:Element):SVGElement|null=>{
   }
   return d
 }
-function copy(n:Node):Node|null{
+// Only pass layout tokens used by the diagram reader. Never inherit arbitrary
+// source HTML, CSS variables, event handlers or URL-bearing style declarations.
+function diagramTokens(n:HTMLElement,d:HTMLElement){
+  const align=n.getAttribute('data-d-align')||''
+  const justify=n.getAttribute('data-d-justify')||''
+  if(align==='center'||align==='end')d.dataset.align=align
+  if(['center','end','start','between'].includes(justify))d.dataset.justify=justify
+  if(n.hasAttribute('data-d-has-border'))d.dataset.edge=''
+  if(n.hasAttribute('data-d-has-width')){
+    const width=n.style.width
+    if(/^(?:[1-9]\d?|100)(?:\.\d{1,3})?%$/.test(width))d.style.width=width
+    else d.dataset.sized=''
+  }
+  const color=n.style.getPropertyValue('--smoothing-background-color').trim()
+  if(/^#[0-9a-f]{6}$/i.test(color))d.style.backgroundColor=color
+  if(color)d.dataset.fill=''
+  const literal=n.style.color
+  if(/^rgb\(\d+, \d+, \d+\)$/.test(literal))d.style.color=literal
+  if(literal.includes('danger'))d.dataset.tone='danger'
+  else if(literal.includes('success'))d.dataset.tone='success'
+  else if(literal.includes('accent')||literal.includes('link'))d.dataset.tone='accent'
+  if(n.getAttribute('data-d-weight')==='medium')d.dataset.weight='medium'
+  if(n.getAttribute('data-d-component')==='grid'){
+    const count=Number(/^repeat\((\d+),/.exec(n.style.gridTemplateColumns)?.[1])||n.children.length
+    d.style.setProperty('--columns',String(Math.min(4,Math.max(1,count))))
+  }
+}
+function copy(n:Node,diagram=false):Node|null{
   if(n.nodeType===3)return document.createTextNode(n.textContent??'')
   if(!(n instanceof Element)||n.matches(hiddenSel))return null
   const name=n.localName,k=n.getAttribute('data-d-component')||''
@@ -61,11 +89,15 @@ function copy(n:Node):Node|null{
     const src=i.currentSrc||i.src
     if(!/^(?:data:image\/(?:png|webp|gif|svg\+xml|jpeg|avif)[;,]|blob:|https:\/\/)/i.test(src)||(!i.naturalWidth&&/^https:/.test(src)))return el('span','placeholder',i.alt||'原图')
     const c=el('img');c.alt=i.alt;c.decoding='async';c.referrerPolicy='no-referrer'
+    if(diagram&&k==='svg'){
+      c.dataset.k='svg'
+      if(i.nextElementSibling?.matches('[data-d-component="grid"]')||i.naturalWidth>4*i.naturalHeight)c.dataset.connector=''
+    }
     if(i.naturalWidth&&i.naturalHeight)c.style.aspectRatio=i.naturalWidth+' / '+i.naturalHeight
     c.src=src
     return c
   }
-  if(['canvas','iframe','video'].includes(name))return el('div','placeholder',n.getAttribute('title')||'在原对话中查看')
+  if(['canvas','iframe','video'].includes(name))return el('div','placeholder',n.getAttribute('title')||'点击展开原组件')
   const role=n.getAttribute('role')
   if(role==='slider'||n.matches('input[type=range]')){
     const min=Number(n.getAttribute('aria-valuemin')??n.getAttribute('min')??0)
@@ -83,6 +115,7 @@ function copy(n:Node):Node|null{
   const d=el((htmlTags.has(name)?name:'span') as keyof HTMLElementTagNameMap)
   if(name==='details'&&n.hasAttribute('open'))d.setAttribute('open','')
   if(k&&components.has(k))d.dataset.k=k
+  if(diagram&&n instanceof HTMLElement)diagramTokens(n,d)
   if(name==='a')d.classList.add('link')
   if(n.hasAttribute('data-mode')||n.matches('button[aria-pressed]')||k==='segmented-control-option')d.classList.add('pill')
   if(n.matches('[aria-pressed=true],[aria-checked=true],[data-state=checked],[data-state=on],[data-active=true]')||n instanceof HTMLInputElement&&n.checked)d.classList.add('chosen')
@@ -92,23 +125,24 @@ function copy(n:Node):Node|null{
   if(n.getAttribute('dir')==='rtl')d.dir='rtl'
   if(n.matches('th,td'))for(const a of ['colspan','rowspan'])if(n.hasAttribute(a))d.setAttribute(a,n.getAttribute(a)!)
   if(name==='ol'&&n.hasAttribute('start'))d.setAttribute('start',n.getAttribute('start')!)
-  for(const c of n.childNodes){const sub=copy(c);if(sub)d.append(sub)}
+  for(const c of n.childNodes){const sub=copy(c,diagram);if(sub)d.append(sub)}
   if(!d.hasChildNodes()&&role==='radio'&&!n.hasAttribute('aria-labelledby'))d.textContent=n.getAttribute('aria-label')||''
   return d
 }
 export const nativeLabel=(b:Block)=>{
-  if(b.kind==='question')return '在原题中作答'
+  if(b.kind==='question')return '展开第 '+((b.quiz?.index??0)+1)+' 题'
   if(b.kind==='quiz')return '打开整组练习'
-  if(b.kind==='action')return '前往原操作'
+  if(b.kind==='action')return b.quiz?'展开练习与计分':'展开原操作'
   if(b.kind==='code')return '查看原代码'
   if(b.kind==='table')return '查看完整表格'
+  if(b.kind==='diagram')return b.diagram==='flow'?'展开完整流程图':b.diagram==='grid'?'展开整组图卡':'展开图解与图例'
   if(b.kind==='media')return '查看原图'
   if(b.kind==='card')return '展开互动'
   return '打开原文'
 }
 export function stamp(b:Block){
   const n=b.source
-  const bits=[b.kind,b.label||'',n.textContent||'']
+  const bits=[b.kind,b.diagram||'',String(b.level||''),String(b.quiz?.index??''),b.label||'',n.textContent||'']
   for (const c of [n,...n.querySelectorAll('img,[aria-checked],[aria-selected],[aria-pressed],[aria-valuenow],input,[data-state],[data-feedback]')]){
     if(c instanceof HTMLImageElement){const url=c.currentSrc||c.src;bits.push(url.length+' '+url.slice(-50)+' '+c.naturalWidth)}
     else if(c instanceof HTMLInputElement)bits.push(c.value,String(c.checked))
@@ -120,7 +154,8 @@ export function makeBlock(b:Block){
   const box=el('div','piece '+b.kind)
   box.dataset.key=b.key
   const body=el('div','body')
-  let content=copy(b.source)
+  if(b.diagram)box.dataset.diagram=b.diagram
+  const content=copy(b.source,!!b.diagram)
   if(content)body.append(content)
   if(!body.textContent?.trim()&&!body.querySelector('svg,img,hr,.range'))body.textContent=b.label||nativeLabel(b)
   if(b.kind==='title')box.dataset.level=String(b.level||2)
