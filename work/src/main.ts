@@ -88,7 +88,7 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor,resume:View|und
   head.append(exit,contents.tab,btn('overview','全部书页'))
   nav.append(first,prev,count,next,last)
   const footer=el('div','composer fixed-dock')
-  const ask=btn('ask',DEMO?'发起本地模拟提问':'在书页上展开 ChatGPT 输入框','ask','ask')
+  const ask=btn('ask',DEMO?'发起本地模拟提问':'在书页上展开 ChatGPT 输入框','ask','')
   const arrow=el('span');arrow.append(icon('chevron'))
   const askLabel=el('span','ask-name'),askTag=el('b','ask-tag')
   arrow.className='ask-arrow'
@@ -137,6 +137,7 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor,resume:View|und
   let pending: {dir:number;keys:Set<string>;time:number}|null=null
   let pendingTarget:{key:string;time:number}|null=null
   let pendingPage:{note:Note;time:number}|null=null,restored=false
+  let placeUnavailable=false
   let bookmark:Place|undefined,seekAt=0,seekTried=false,lastPosition='',lastView='',hydrateTimer=0
   let incoming=select,connecting=false,syncing=false,returnUntil=0,transferring=false
   function saveView(){
@@ -146,11 +147,12 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor,resume:View|und
     if(lastView!==id&&bookKey()){lastView=id;rememberView(view)}
   }
   function savePosition(){
-    if(!readingStarted||bookmark||!panels[current]||signal.aborted||transferring||location.pathname!==route||!bookKey())return
+    if(placeUnavailable||!readingStarted||bookmark||!panels[current]||signal.aborted||transferring||location.pathname!==route||!bookKey())return
     const key=panels[current].parts[0].key
     const offset=frames.find(f=>f.turn.blocks.some(b=>b.key===key))?.offset
     const place=position(panels,current,offset)
     if(!place)return
+    if(layout.balanced)place.flow=2
     place.cards=layout.footprints();place.bodyHeight=layout.height;place.column=spread.column
     const id=JSON.stringify(place)
     if(id!==lastPosition){lastPosition=id;writePlace(place)}
@@ -588,7 +590,7 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor,resume:View|und
     merge(mains,root)
     const blocks=frames.flatMap(f=>f.turn.blocks)
     blockMap=new Map(blocks.map(b=>[b.key,b]))
-    panels=layout.build(blocks);contents.build(panels);book.index(panels)
+    panels=layout.build(blocks,busy);contents.build(panels);book.index(panels)
     const idx=(key:string,start=0)=>panels.findIndex(p=>p.parts.some(s=>s.key===key&&s.start===start))
     if(!readingStarted){
       hydrateTimer=window.setTimeout(()=>{if(layout.release())schedule()},5000)
@@ -814,6 +816,7 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor,resume:View|und
   stage.addEventListener('wheel',e=>{
     if(e.ctrlKey||!map.hidden||note.contains(e.target as Node))return
     e.preventDefault()
+    if(ribbon.visible)return
     const d=Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY
     if(Math.abs(d)>1&&Date.now()-lastWheel>330){lastWheel=Date.now();go(current+Math.sign(d))}
   },{passive:false})
@@ -873,11 +876,15 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor,resume:View|und
   window.addEventListener('pagehide',()=>book.store.flush(),{signal})
   size()
   if(!resume?.note)saveView()
-  void Promise.all([book.load(),readPlace()]).then(([,at])=>{
+  void Promise.all([book.load(),readPlace('',()=>{placeUnavailable=true})]).then(([,at])=>{
     if(signal.aborted)return
     bookmark=incoming?undefined:at
     spread.restore(at?.column)
-    layout.edition(at?at.bodyHeight??652:undefined)
+    // A 736px book can also be an old edition. Never infer the algorithm
+    // from the height, or treat an inaccessible bookmark as a new book.
+    const fresh=!at&&!book.count&&!placeUnavailable&&(!supported()||!bookKey()||book.local)
+    layout.edition(at?at.bodyHeight??652:undefined,at?.flow===2||fresh)
+    stage.dataset.flow=layout.balanced?'2':'1'
     stage.dataset.height=String(layout.height)
     layout.prime(at?.cards)
     ready=true;sample();watch()

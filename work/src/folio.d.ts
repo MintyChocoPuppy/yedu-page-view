@@ -3,6 +3,7 @@ declare const DEMO: boolean;
 declare const SAFARI: boolean;
 declare const USERSCRIPT: boolean;
 declare const VERSION:string
+declare const BLOSSOM:{readonly viewBox:string;readonly d:string;readonly fill:string}
 declare const chrome:{runtime:{
   sendMessage:(message:unknown)=>Promise<{ok:boolean;items?:unknown[];[name:string]:any}>
   onMessage?:{

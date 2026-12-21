@@ -17,7 +17,7 @@ assert.deepEqual(manifest.permissions,['activeTab','scripting'])
 assert(!manifest.content_scripts&&!manifest.host_permissions)
 manifest.content_scripts=[{matches:['https://chatgpt.com/c/fixture-*'],js:['reader.js'],run_at:'document_idle'}]
 await writeFile(join(ext,'manifest.json'),JSON.stringify(manifest))
-for(const f of ['worker.js','reader.js','connect.html','connect.js'])await copyFile(join(original,f),join(ext,f))
+for(const f of ['worker.js','reader.js','connect.html','connect.js',...Object.values(manifest.icons)])await copyFile(join(original,f),join(ext,f))
 
 import {fixture} from './fixture.mjs'
 let ctx

@@ -14,7 +14,7 @@ assert(!manifest.content_scripts&&!manifest.host_permissions)
 assert.deepEqual(manifest.optional_host_permissions,['https://chatgpt.com/*'])
 manifest.content_scripts=[{matches:['https://chatgpt.com/c/mock-*','https://chatgpt.com/c/local-chatgpt*'],js:['reader.js'],run_at:'document_idle'}]
 await writeFile(join(ext,'manifest.json'),JSON.stringify(manifest))
-for(const f of ['worker.js','reader.js','connect.html','connect.js'])await copyFile(join(release,f),join(ext,f))
+for(const f of ['worker.js','reader.js','connect.html','connect.js',...Object.values(manifest.icons)])await copyFile(join(release,f),join(ext,f))
 // Test-only hook to discard volatile Maps where a real MV3 worker would
 // suspend. The message handlers and storage code remain the release code.
 const workerFile=join(ext,'worker.js')

@@ -18,7 +18,7 @@ assert(!manifest.host_permissions&&!manifest.content_scripts)
 manifest.host_permissions=manifest.optional_host_permissions
 delete manifest.optional_host_permissions
 await writeFile(join(ext,'manifest.json'),JSON.stringify(manifest))
-for(const name of ['reader.js','connect.html','connect.js'])await copyFile(join(production,name),join(ext,name))
+for(const name of ['reader.js','connect.html','connect.js',...Object.values(manifest.icons)])await copyFile(join(production,name),join(ext,name))
 const marker='const provisional=new Map()'
 // A worker-created background navigation can start before Playwright attaches.
 // Start this specific test tab blank, then load the expected URL under route

@@ -1,11 +1,12 @@
 {
   "name": "folio-chat-reader",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "description": "页读 · 手动打开的 ChatGPT 分页阅读器与本地演示",
   "scripts": {
-    "test": "node build.mjs && node tests/format.mjs && node tests/equal.mjs && node tests/composer.mjs && node tests/resume.mjs && node tests/spread.mjs && node tests/hydration.mjs && node tests/branch-routes.mjs && node tests/continuity.mjs && node tests/routing.mjs && node tests/followups.mjs && node tests/layers.mjs && node tests/diagrams.mjs && node tests/chapters.mjs && node tests/demo.mjs && node tests/virtual.mjs && node tests/release.mjs && node tests/safari.mjs",
+    "test": "node build.mjs && node tests/dock.mjs && node tests/pagination.mjs && node tests/format.mjs && node tests/equal.mjs && node tests/composer.mjs && node tests/resume.mjs && node tests/spread.mjs && node tests/hydration.mjs && node tests/branch-routes.mjs && node tests/continuity.mjs && node tests/routing.mjs && node tests/followups.mjs && node tests/layers.mjs && node tests/diagrams.mjs && node tests/chapters.mjs && node tests/demo.mjs && node tests/virtual.mjs && node tests/release.mjs",
     "build": "node build.mjs",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "build:icons": "node toolbar.mjs"
   },
   "type": "commonjs",
   "devDependencies": {

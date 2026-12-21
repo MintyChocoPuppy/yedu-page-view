@@ -4,7 +4,7 @@ import type {Fragment,Page,CardHeight} from './pages'
 
 // Store the identity of the first printed fragment and a short checksum, never
 // the text of the book. A numeric page alone is ambiguous in a virtual thread.
-export type Place={page:number;bodyHeight?:number;column?:number;key:string;start:number;cue:string;offset?:number;cards?:CardHeight[]}
+export type Place={page:number;flow?:2;bodyHeight?:number;column?:number;key:string;start:number;cue:string;offset?:number;cards?:CardHeight[]}
 const fingerprint=(f:Fragment)=>cue(clean(f.node.querySelector('.body')?.textContent||'').slice(0,48))
 export function position(pages:Page[],page:number,offset?:number):Place|undefined{
   const f=pages[page]?.parts[0]
@@ -28,12 +28,16 @@ export function locate(pages:Page[],at:Place,loose=false){
   return best>=0||!loose?best:Math.min(at.page,pages.length-1)
 }
 const demoKey=(id:string)=>'folio.place.'+(id||'book')
-export async function readPlace(id=''):Promise<Place|undefined>{
+export async function readPlace(id='',onFailure?:()=>void):Promise<Place|undefined>{
   try{
     if(!bookKey()||draftPath(location.pathname))return
-    const a=DEMO?JSON.parse(localStorage.getItem(demoKey(id))||'null'):(await request('place',{id})).place
+    const reply=DEMO?{ok:true,place:JSON.parse(localStorage.getItem(demoKey(id))||'null')}:await request('place',{id})
+    if(!reply?.ok){onFailure?.();return}
+    const a=reply.place
+    if(a==null)return
     if(a&&Number.isSafeInteger(a.page)&&a.page>=0&&typeof a.key==='string'&&Number.isSafeInteger(a.start)&&typeof a.cue==='string')return a
   }catch{}
+  onFailure?.()
 }
 export function writePlace(at:Place,id=''){
   if(!bookKey()||draftPath(location.pathname))return

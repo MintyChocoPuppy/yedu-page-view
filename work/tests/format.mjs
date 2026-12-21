@@ -11,7 +11,7 @@ const release=fileURLToPath(new URL('页读-Chrome',output))
 const manifest=JSON.parse(await readFile(join(release,'manifest.json'),'utf8'))
 manifest.content_scripts=[{matches:['https://chatgpt.com/c/fixture-*'],js:['reader.js'],run_at:'document_idle'}]
 await writeFile(join(ext,'manifest.json'),JSON.stringify(manifest))
-for(const f of ['reader.js','worker.js','connect.html','connect.js'])await copyFile(join(release,f),join(ext,f))
+for(const f of ['reader.js','worker.js','connect.html','connect.js',...Object.values(manifest.icons)])await copyFile(join(release,f),join(ext,f))
 const rich='<h2>读数方法</h2><p>定义 <strong>半径</strong> r<sup>2</sup>，以及 <em>数值</em></p><ol start="3"><li>甲</li><li>乙<ul><li>细分</li></ul></li></ol><table><thead><tr><th>符号</th><th>名称</th></tr></thead><tbody><tr><td>W</td><td>宽度</td></tr><tr><td colspan="2">两列</td></tr></tbody></table><blockquote>要点<br>公式</blockquote><pre><code>one\n\n\n\n  two</code></pre><div data-d-component="card"><button data-toggle aria-pressed="false">切换图表</button></div><p>参考数据<span data-d-component="popover-trigger" role="button" data-d-inline aria-haspopup="dialog"><span data-d-component="badge"><span data-d-component="favicon" role="presentation"><img src="https://example.invalid/icon.png" alt="装饰图"></span><span>图表资料</span> +1</span></span></p><p>末句 <a href="https://example.invalid/noexport" onclick="return false">参考项</a></p>'
 const site=fixture.replace(/const answer=title\+[^\n]*/,()=> 'const answer='+JSON.stringify(rich))
 assert.notEqual(site,fixture)

@@ -41,7 +41,7 @@ export class LeafReader{
   private map=el('section','map')
   private count=el('b')
   private grid=el('div','collection')
-  private input=btn('leaf-ask','继续本条追问','leaf-ask','ask')
+  private input=btn('leaf-ask','继续本条追问','leaf-ask','')
   private back=btn('leaf-back','返回便条','ic','resume')
   private previous=btn('leaf-prev','便条上一页','ic','prev')
   private next=btn('leaf-next','便条下一页','ic','next')
@@ -157,6 +157,7 @@ export class LeafReader{
       e.stopPropagation()
       if(e.ctrlKey||this.map.contains(e.target as Node))return
       e.preventDefault()
+      if(this.ribbon.visible)return
       const d=Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY
       if(Math.abs(d)>1&&Date.now()-this.wheel>240){this.wheel=Date.now();this.jump(this.pos+Math.sign(d),true)}
     },{passive:false})

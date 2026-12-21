@@ -2,12 +2,43 @@
   "manifest_version": 3,
   "name": "页读 · 对话翻页",
   "description": "按章节分页阅读 ChatGPT 对话。宽屏并排翻页，右键拖动。正文和独立分支便条分别记住阅读位置。",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "minimum_chrome_version": "114",
-  "action": {"default_title": "打开或关闭页读"},
-  "background": {"service_worker":"worker.js"},
-  "permissions":["activeTab","scripting"],
-  "optional_host_permissions":["https://chatgpt.com/*"],
-  "options_page":"connect.html",
-  "commands":{"_execute_action":{"suggested_key":{"default":"Alt+Shift+B"}}}
+  "action": {
+    "default_title": "打开或关闭页读",
+    "default_icon": {
+      "16": "toolbar-16.png",
+      "24": "toolbar-24.png",
+      "32": "toolbar-32.png",
+      "48": "toolbar-48.png",
+      "64": "toolbar-64.png",
+      "128": "toolbar-128.png"
+    }
+  },
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "permissions": [
+    "activeTab",
+    "scripting"
+  ],
+  "optional_host_permissions": [
+    "https://chatgpt.com/*"
+  ],
+  "options_page": "connect.html",
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Alt+Shift+B"
+      }
+    }
+  },
+  "icons": {
+    "16": "toolbar-16.png",
+    "24": "toolbar-24.png",
+    "32": "toolbar-32.png",
+    "48": "toolbar-48.png",
+    "64": "toolbar-64.png",
+    "128": "toolbar-128.png"
+  }
 }

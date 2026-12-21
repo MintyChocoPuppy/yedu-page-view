@@ -4,16 +4,91 @@ import type {Block} from './source'
 
 export const CAP=736, GAP=14
 export type Fragment={key:string,node:HTMLElement,height:number,start:number,version:number}
-export type Page={parts:Fragment[],used:number,id:string}
+export type Page={parts:Fragment[],used:number,id:string,gap?:number}
 export type CardHeight=[string,number]
 type Cached={stamp:string,kind:Block['kind'],parts:Fragment[],pinned?:boolean,variant?:{limit:number,parts:Fragment[]}}
 const clone=(node:HTMLElement)=>node.cloneNode(true) as HTMLElement
+const measured=(parts:Fragment[],gap=GAP)=>parts.reduce((sum,p)=>sum+p.height,0)+gap*Math.max(0,parts.length-1)
+function regroup(parts:Fragment[],gap=GAP):Page{
+  return {parts,used:measured(parts,gap),gap,id:'flow'+gap+'_'+parts.map(p=>p.version+'-'+p.start+'-'+p.height).join('_')}
+}
+
+// A bounded adjustment at a *finished* chapter or answer boundary. This is
+// linear in the number of fragments. No DOM measurements / font shrinking.
+// A short overrun first borrows 2-4 px from each gap. If the material really
+// needs a second page, choose a better break between existing blocks.
+function balanceEnds(pages:Page[],blocks:Block[],limit:number,streaming:boolean){
+  if(pages.length<2)return pages
+  const source=new Map(blocks.map(b=>[b.key,b]))
+  const kind=(f:Fragment)=>source.get(f.key)!
+  const boundary=(f:Fragment)=>{
+    const b=kind(f)
+    return !f.start&&(!!b.startsPrompt||b.kind==='user'||b.kind==='title'&&b.level===1)
+  }
+  const result:Page[]=[]
+  for(let i=0;i<pages.length;i++){
+    const a=result.at(-1),b=pages[i],next=pages[i+1]
+    if(!a||b.used>limit*.30||boundary(b.parts[0])||
+       (next?!boundary(next.parts[0]):streaming)||
+       b.parts[0].start||a.parts.at(-1)!.key===b.parts[0].key){
+      result.push(b);continue
+    }
+    const all=a.parts.concat(b.parts)
+    const gap=[GAP,12,10].find(g=>measured(all,g)<=limit)
+    if(gap!==undefined){
+      result[result.length-1]=regroup(all,gap)
+      continue
+    }
+    let best=-1,cost=Math.abs(a.used-b.used)-40
+    let moved=0
+    for(let j=a.parts.length-1;j>0;j--){
+      const first=a.parts[j],prev=a.parts[j-1]
+      const before=kind(prev),after=kind(first)
+      if(boundary(first))break
+      moved+=first.height+GAP
+      const left=a.used-moved,right=b.used+moved
+      if(right>limit||left<limit*.32)break
+      if(first.start||first.key===prev.key||['title','quiz','user'].includes(before.kind))continue
+      if(['question','action'].includes(after.kind)||after.quiz||before.quiz)continue
+      // Keep a short instruction next to the object it introduces.
+      if(['diagram','card','media','table','math'].includes(after.kind)&&before.kind==='text'&&prev.height<=100)continue
+      const diff=Math.abs(left-right)
+      if(diff<cost){cost=diff;best=j}
+    }
+    if(best<0){result.push(b);continue}
+    result[result.length-1]=regroup(a.parts.slice(0,best))
+    result.push(regroup(a.parts.slice(best).concat(b.parts)))
+  }
+  return result
+}
+
+// Keep closing punctuation with the previous grapheme, even if a DOM range
+// crosses an emphasized run. Do not insert spaces or alter source offsets.
+function safeBreak(text:string,offsets:number[],start:number,stop:number){
+  const closing=/^[，。、！？：；）］】》〉」』”’…％,.!?:;%\)\]\}]/u
+  const opening=/[（［【《〈「『“‘\(\[\{]$/u
+  let at=stop
+  while(at>start+1){
+    const here=text.slice(offsets[at],offsets[at+1])
+    const previous=text.slice(offsets[at-1],offsets[at])
+    if(!closing.test(here)&&!opening.test(previous))break
+    at--
+  }
+  return at
+}
+
 // Measurement is independent of viewport zoom. Use a shadow-tree layout box at
 // the fixed line width even while the page rail or the native controls are open.
 export class Layout{
   private limit=CAP
   get height(){return this.limit}
-  edition(height?:number){if(!this.cache.size)this.limit=height===652?652:CAP}
+  private smart=false
+  get balanced(){return this.smart}
+  edition(height?:number,balanced=false){
+    if(this.cache.size)return
+    this.limit=height===652?652:CAP
+    this.smart=this.limit===CAP&&balanced
+  }
   private cache=new Map<string,Cached>()
   private heights=new Map<string,number>()
   private provisional=new Set<string>()
@@ -61,6 +136,7 @@ export class Layout{
   private cut(block:Block,node:HTMLElement,old:Cached|undefined,limit=this.limit):Fragment[]{
     const version=++this.version
     const part=(n:HTMLElement,height:number,start=0):Fragment=>({node:n,key:block.key,version,start,height})
+    if(this.smart&&['text','list','quote','title'].includes(block.kind))node.classList.add('flow-prose')
     const total=this.measureHeight(node)
     if(node.hasAttribute('data-open')&&(block.quiz||!['text','user','list','quote','title'].includes(block.kind)||node.querySelector('img,video,canvas,iframe'))){
       // A revealed answer cannot push later pages down. The full, variable-height
@@ -118,12 +194,16 @@ export class Layout{
       // Don't leave a couple of trailing characters alone on the next page.
       // Prefer a nearby punctuation mark when it doesn't waste much space.
       const endsAt=offsets.length-1
-      if(best<endsAt&&best-start>45){
+      if(best<endsAt&&(this.smart||best-start>45)){
         let stop=best
-        if(endsAt-stop<18)stop=endsAt-18
-        for(let i=stop;i>Math.max(start+22,stop-18);i--){
-          if(/[。！？；，、,.!?;\s）”]/u.test(text.slice(offsets[i-1],offsets[i]))){stop=i;break}
+        if(best-start>45){
+          const carry=this.smart?26:18
+          if(endsAt-stop<carry)stop=endsAt-carry
+          for(let i=stop;i>Math.max(start+22,stop-18);i--){
+            if(/[。！？；，、,.!?;\s）”]/u.test(text.slice(offsets[i-1],offsets[i]))){stop=i;break}
+          }
         }
+        if(this.smart&&block.kind!=='code')stop=safeBreak(text,offsets,start,stop)
         if(stop!==best){
           const r=document.createRange()
           if(!start)r.setStart(body,0);else r.setStart(...boundary(offsets[start],true))
@@ -137,7 +217,7 @@ export class Layout{
     }
     return result
   }
-  build(blocks:Block[]):Page[]{
+  build(blocks:Block[],streaming=false):Page[]{
     const seen=new Set<string>()
     const entries=blocks.map(block=>{
       const key=block.key
@@ -201,13 +281,14 @@ export class Layout{
     }
     finish()
     this.bench.replaceChildren()
-    return pages
+    return this.smart?balanceEnds(pages,blocks,this.limit,streaming):pages
   }
   clear(){this.cache.clear();this.heights.clear();this.provisional.clear();this.bench.replaceChildren()}
 }
 export function mount(page:Page,box:HTMLElement,preview=false){
-  box.replaceChildren(...page.parts.map(p=>{
+  box.replaceChildren(...page.parts.map((p,i)=>{
     const n=clone(p.node);n.style.height=p.height+'px'
+    if(i&&page.gap&&page.gap<GAP)n.classList.add(page.gap===12?'flow-gap-12':'flow-gap-10')
     if(preview){n.removeAttribute('tabindex');n.removeAttribute('role');n.removeAttribute('title');n.removeAttribute('data-open');n.removeAttribute('data-origin')}
     return n
   }))

@@ -11,7 +11,7 @@ const release=fileURLToPath(new URL('页读-Chrome',output))
 const manifest=JSON.parse(await readFile(join(release,'manifest.json'),'utf8'))
 manifest.content_scripts=[{matches:['https://chatgpt.com/c/fixture-*'],js:['reader.js'],run_at:'document_idle'}]
 await writeFile(join(ext,'manifest.json'),JSON.stringify(manifest))
-for(const f of ['reader.js','worker.js','connect.html','connect.js'])await copyFile(join(release,f),join(ext,f))
+for(const f of ['reader.js','worker.js','connect.html','connect.js',...Object.values(manifest.icons)])await copyFile(join(release,f),join(ext,f))
 const tail=Array.from({length:36},(_,i)=>'<h1>第 '+(i+4)+' 节</h1><p>例题与课后练习 '+i+'</p>').join('')
 const site=fixture.replace('这是下一页的内容。</p>','这是下一页的内容。</p><div data-d-component="card"><button data-toggle>操作</button></div>').replace('原来最后一页的内容。</p>','原来最后一页的内容。</p>'+tail)
 let ctx

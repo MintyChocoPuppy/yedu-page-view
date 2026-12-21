@@ -56,6 +56,7 @@ async function accessPlace(c,m){
   if(p!==undefined&&(!p||!integer(p.page)||!integer(p.start)||!mark(p.key)||!mark(p.cue)||
       p.offset!==undefined&&!integer(p.offset)))throw Error('position')
   if(p?.column!==undefined&&(!integer(p.column)||p.column>7))throw Error('column')
+  if(p?.flow!==undefined&&(p.flow!==2||id!==''||p.bodyHeight!==736))throw Error('flow')
   if(p?.bodyHeight!==undefined&&![652,736].includes(p.bodyHeight))throw Error('height')
   if(p?.cards!==undefined&&(!Array.isArray(p.cards)||p.cards.length>192||
       !p.cards.every(row=>Array.isArray(row)&&row.length===2&&mark(row[0])&&integer(row[1])&&row[1]>0&&row[1]<=736)))throw Error('cards')
@@ -65,7 +66,7 @@ async function accessPlace(c,m){
     const notes=tx.objectStore('notes'),places=tx.objectStore('places')
     let read
     const apply=book=>{
-      if(p)places.put({book,id,place:{page:p.page,column:p.column,bodyHeight:p.bodyHeight,key:p.key,start:p.start,cue:p.cue,offset:p.offset,cards:p.cards}})
+      if(p)places.put({book,id,place:{page:p.page,column:p.column,bodyHeight:p.bodyHeight,...(p.flow===2?{flow:2}:{}),key:p.key,start:p.start,cue:p.cue,offset:p.offset,cards:p.cards}})
       else read=places.get([book,id])
     }
     const q=notes.index('by-branch').get(c.book)

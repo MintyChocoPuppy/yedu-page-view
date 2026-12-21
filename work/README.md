@@ -1,12 +1,12 @@
-# 页读 0.6.1 源码与离线回归测试
+# 页读 0.6.2 源码与离线回归测试
 
-在 Windows 下使用 Node.js 24、Python 3.10 以上版本和 npm，把源码压缩包解压到单独的目录，保留 work 子目录的结构。测试在独立的 Chromium、WebKit 和合成页面中运行，无需登录账号。
+在 Windows 下使用 Node.js 24 和 npm，把源码压缩包解压到单独的目录，保留 work 子目录的结构。测试在独立的 Chromium 和合成页面中运行，无需登录账号。
 
 ```powershell
 Set-Location work
 npm.cmd ci
 $env:PLAYWRIGHT_BROWSERS_PATH = Join-Path $PWD 'browsers'
-node node_modules/playwright/cli.js install chromium webkit
+node node_modules/playwright/cli.js install chromium
 $env:FOLIO_STAGE = '1'
 npm.cmd test
 ```
@@ -18,18 +18,21 @@ $env:FOLIO_STAGE = '0'
 npm.cmd run build
 ```
 
-正式包内包含 manifest.json、worker.js、reader.js、connect.html 和 connect.js。每次构建先做 TypeScript 严格检查。版本号从 manifest.json 注入。演示使用相同的阅读器代码和自带的数学课例。已安装的本地扩展在文件更新后需重新加载，请先收起输入层和互动层，确认本机便条保存状态并退出阅读器。
+正式包内包含 manifest.json、worker.js、reader.js、connect.html、connect.js 以及 6 个尺寸的 PNG 图标。每次构建先做 TypeScript 严格检查。版本号从 manifest.json 注入。演示使用相同的阅读器代码和自带的数学课例。已安装的本地扩展在文件更新后需重新加载，请先收起输入层和互动层，确认本机便条保存状态并退出阅读器。
 
-Safari 的两套安装文件由 safari.mjs 与 package-safari.py 生成。独立扩展采用非持久化后台页面和限定域名的内容脚本，脚本版复用阅读器与原生输入框，使用 Userscripts GM 存储。详见 iphone.md。没有自动上传、签名或发布步骤。
+此版本只构建 Windows Chrome 和本地演示。Safari 的 0.6.1 版本单独归档，不参与本次产物或测试。
+
+Chrome 工具栏图标源文件是 src/toolbar.svg。常规构建验证并复制 src/toolbar-*.png，若修改自有书本图形，可在安装测试用 Chromium 后运行 npm.cmd run build:icons 重新生成这些文件。底部原生 ChatGPT 输入入口使用 [OpenAI 提供的黑色 Blossom](https://openai.com/brand/)，下载自[原始资源包](https://assets.ctfassets.net/kftzwdyauwt9/1HZOG40P2AQ264b9J2jklX/c16adce3ceff2f2c98669a1c5e100dd9/OpenAI-logos.zip)。标志归 OpenAI 所有，页读为独立工具。构建时校验原始 SVG 的 SHA-256 并保留 viewBox、path 和填色，运行时不会查询网页图标。
+
+如需与 0.6.1 的实际代码做对照，可在测试前将环境变量 FOLIO_PREVIOUS_BUNDLE 设置为已验证的旧版 reader.js 绝对路径。测试仅在临时扩展中加载该本地文件。未设置时，仍会检查已有记录的两种高度、旧分页规则与新版分段。
 
 ## 源码导览
 
 - src/passive.ts、src/archive.ts 为本机保存的问答摘录记录受限的静态文档结构。每轮预览限制 26 万个 JSON 字符，整条便条超限时优先保留问答文字，旧纯文字记录在核实的分支加载时补全。
-- src/iphone.ts、src/safari-worker.js、src/userscript.ts 提供 iPhone 入口和两种运行环境适配。
 
 - src/source.ts 扫描已挂载的正文、标题、组合图解和测验。先识别语义完整的组件，再向下处理普通排版容器。题目和末尾操作保留对整组测验的引用。
 - src/render.ts 生成无可执行事件的书页预览，保留有限的格式、布局、图标、图像与选择状态。对齐及宽度来自限定的排版标记。
-- src/pages.ts 使用 361 × 736 逻辑正文框，已读的旧对话和旧分页便条保留 361 × 652。标题组和首个内容块共同排入，长段落优先在标点附近按完整字素分段，正文最多记录 192 个互动卡片的标识校验值和逻辑高度。刷新开始的 5 秒用作预留空间，随后按需重新测量。用户展开原件后固定该组件及同组题目的预览高度。
+- src/pages.ts 使用 361 × 736 逻辑正文框。旧书与旧便条保留原始高度，可能为 652 或 736。仅对未记录的正文启用 flow=2。该标记随进度写入 places。新规则允许短尾页轻微收紧行文块间距，或移动完整段落，保护章节标题、字素和交互组件。标题组和首个内容块共同排入，长段落优先在标点附近按完整字素分段，正文最多记录 192 个互动卡片的标识校验值和逻辑高度。刷新开始的 5 秒用作预留空间，随后按需重新测量。用户展开原件后固定该组件及同组题目的预览高度。
 - src/contents.ts 从实际分页结果计算章节树和页码。目录、页码按钮、缩略图和章节标记共用这份索引。
 - src/layer.ts 用浏览器 Popover API 将网页原件临时放到书页上方。原件不换父节点。关闭时撤销占位、标记、样式表和监听器。题目切换在滚动达到极限时仍优先采用明确指定的题号。
 - src/compose.ts 识别原生输入表单，保留编辑器及其父节点。选文可以插入空白编辑器。已有草稿必须点击「追加引用」后才会改动。脚本不模拟发送操作。
@@ -57,7 +60,8 @@ Safari 的两套安装文件由 safari.mjs 与 package-safari.py 生成。独立
 | 文件 | 检查内容 |
 | --- | --- |
 | tests/format.mjs | 真实扩展数据库往返，表格、代码、标题、列表、旧记录恢复和互动定位 |
-| tests/safari.mjs | WebKit 393 × 852，Userscripts 模拟存储与 Safari 模拟消息，Chromium 扩展实际消息和数据库。合成例子，不代表 iPhone 真机测试 |
+| tests/dock.mjs | 官方 SVG 和工具栏 6 个尺寸、快速反向收放、长按和上滑、122 页拖动、取消、减少动态效果 |
+| tests/pagination.mjs | 新旧两套排版、652 和 736 的老进度、强调和标点、短尾合并、段落均衡、整页高度、刷新后恢复 |
 | tests/equal.mjs | 四列原位点选、跨页选文与原件、底部主输入、便条拖动和锚点、长按缩略图放大与取消、末页独立追问、刷新与分支返回后保留原列 |
 | tests/composer.mjs | 原生菜单、两张独立便条、多轮追问、两份草稿、全屏目录、从本机排版副本定位到第二轮互动原件、v1 便条数据库升级与解除关联 |
 | tests/resume.mjs | 无常驻脚本时刷新自动接入、手动退出、原生标签页 80% 至 200% 缩放、插入和删除前置章节后的原文定位、设置返回与来源切换、后台状态丢失、同一分支和正文标签页复用、错误地址拒绝接入 |
