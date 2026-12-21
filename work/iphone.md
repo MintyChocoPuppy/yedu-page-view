@@ -1,4 +1,4 @@
-# 页读 0.6.0 · iPhone Safari 试用
+# 页读 0.6.1 · iPhone Safari 试用
 
 在 Windows 和 iPhone 之间，只需要传一个小压缩包。推荐先用 Userscripts 试用，无需 Mac、开发者会员、证书或连接电脑。扩展作用于 Safari 浏览器里的 ChatGPT 网页。官方 ChatGPT App 中不会出现「页读」。
 
@@ -7,7 +7,7 @@
 1. 在 iPhone 安装 [Userscripts（Justin Wasack，App Store）](https://apps.apple.com/cn/app/userscripts/id1463298887)。打开一次，查看它当前使用的脚本目录。也可以把目录选在「我的 iPhone」下新建的专用文件夹，例如「页读脚本」。
 2. 把 **Folio-iPhone-Userscripts.zip** 通过你使用的文件传输方式存入手机「文件」App。轻点压缩包解压。将 **Folio.user.js** 文件本身拷入上一步选定的脚本目录，不要只放压缩包或包含它的文件夹。脚本还可直接从交付目录拷贝。用 iCloud 时先确保已下载到设备。参见 [Userscripts 的 iOS 说明](https://github.com/quoid/userscripts#ios-ipados)。
 3. 用 Safari 打开 [ChatGPT 网页](https://chatgpt.com/)，在地址栏的页面菜单中选「管理扩展」，启用 Userscripts。访问权限只需允许 chatgpt.com。也能在系统「设置」里搜索 Safari，进入「扩展」管理。参见 [Apple 的 iPhone Safari 扩展说明](https://support.apple.com/zh-cn/guide/iphone/iphab0432bf6/ios)。
-4. 进入一条已保存的对话并刷新。确认 Userscripts 菜单中页读已启用。点击网页右侧的「页读」，左右滑动书页，点左上角书名打开目录，点右上角的页码展开缩略图。退出阅读器后可以再次点「页读」。
+4. 进入一条已保存的对话。**从 Safari 的页面菜单打开一次 Userscripts 面板，等列表加载完成，确认「页读 · 对话翻页」已启用，再刷新对话。** 以后替换脚本文件也要重复这一步，便于管理器发现变化。可参阅 [Userscripts 的文件更新说明](https://github.com/quoid/userscripts#faqs)。点击网页右侧的「页读」，左右滑动书页，点左上角书名打开目录，点右上角的页码展开缩略图。退出阅读器后可以再次点「页读」。
 5. 点每页右上方的便条图标，写一张便条后收起、重开、刷新。便条底部弹出，拖动顶栏可调节高度或下拉收起。点可互动的卡片会尝试在书页上方展开原件。建议使用较新的 iOS，原生浮层依赖浏览器的 Popover 支持。实际功能取决于网页已加载的组件和当前 Safari 版本。
 
 ## 这一版如何提问
@@ -22,7 +22,7 @@
 
 脚本版读写 Userscripts 提供的脚本存储，独立扩展使用扩展数据库。两者与 Windows Chrome 各自保存便条、阅读位置及分支关系。当前不自动跨设备同步。账号中的原聊天仍由网站管理。不会额外上传数据、读取登录凭据或请求私有接口。请用专用脚本目录，只放自己信任的脚本。设备给 Userscripts 的网站权限可能也供该管理器内其他匹配的脚本使用。
 
-如果看不到入口，检查在 Safari 正常标签页里访问的是 chatgpt.com，文件名以 .user.js 结束，脚本目录和授权正确，随后重新载入网页。若只需要停用，关掉 Userscripts 中的页读开关再刷新。若已经安装了 0.5.3，用 0.6.0 的同名文件替换后刷新 Safari 页面，避免并存多个版本。移除管理器、清理数据或切换版本前，先另存重要笔记。新版首次打开时，旧标签页可能需要刷新。
+如果看不到入口，检查在 Safari 正常标签页里访问的是 chatgpt.com，文件名以 .user.js 结束，脚本目录和授权正确。若只需要停用，关掉 Userscripts 中的页读开关再刷新。若已经安装了早期版本，用 0.6.1 的同名文件替换，避免并存多个版本。复制或替换后，先在 Safari 中打开 Userscripts 面板，再刷新页面。移除管理器、清理数据或切换版本前，先另存重要笔记。
 
 ## 可选的独立 Safari 扩展
 

@@ -316,7 +316,8 @@ function sample(node: HTMLElement, key: string, shown: (e: Element) => boolean):
       if ((ownText || [...el.children].some(c => shown(c) && c.textContent?.trim())) &&
           !el.querySelector([CARD, TABLE, CODE, 'iframe'].join(','))) {
         const level=!user&&paragraph?levelOf(el,false):0
-        return emit(user ? 'user' : level?'title':'text', el,undefined,level)
+        const citation=!user&&!level&&el.querySelector('[data-d-component="popover-trigger"][data-d-inline] [data-d-component="badge"] [data-d-component="favicon"]')
+        return emit(user ? 'user' : level?'title':'text', el,citation?el:undefined,level)
       }
     }
     for (const child of el.children) visit(child as HTMLElement, body, user)

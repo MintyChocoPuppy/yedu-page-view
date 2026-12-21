@@ -85,6 +85,16 @@ function copy(n:Node,diagram=false):Node|null{
   if(!(n instanceof Element)||n.matches(hiddenSel))return null
   const name=n.localName,k=n.getAttribute('data-d-component')||''
   if(n instanceof HTMLElement&&(n.style.display==='none'||n.style.visibility==='hidden'))return null
+  if(k==='favicon')return null
+  // ChatGPT puts the site's favicon inside the source badge. Never let
+  // that decoration inherit full-width figure styles or enter the cache.
+  if(k==='popover-trigger'&&n.hasAttribute('data-d-inline')){
+    const badge=n.querySelector('[data-d-component="badge"]')
+    if(badge?.querySelector('[data-d-component="favicon"]')){
+      const text=copy(badge)?.textContent?.trim()
+      return el('span','source-ref',text||'来源')
+    }
+  }
   if(name==='svg')return svgCopy(n)
   if(name==='img'){
     const i=n as HTMLImageElement
@@ -180,5 +190,8 @@ export function markAsOpen(box:HTMLElement,b:Block){
   box.dataset.open=b.key
   if(DEMO)box.dataset.origin=b.source.id==='demo-harmonic'?'demo-frequency':b.source.closest<HTMLElement>('#demo-quiz,#demo-diagram,#demo-frequency')?.id||b.source.id
   box.tabIndex=0;box.setAttribute('role','button');box.title=nativeLabel(b)
+  if(b.kind==='text'&&box.querySelector('.source-ref')){
+    box.title='打开原文查看引用';return
+  }
   const foot=el('div','open-label',nativeLabel(b));foot.append(icon('open'));box.append(foot)
 }

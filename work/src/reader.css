@@ -39,6 +39,8 @@ button:disabled{opacity:.24;cursor:default}
 .body li+li,.body p+p{margin-top:7px}
 .body b,.body strong{font-weight:675}
 .body a,.link{color:#9ec7fb;text-decoration:underline;text-underline-offset:3px}
+.body .source-ref{display:inline-block;vertical-align:baseline;max-width:100%;margin-inline:4px 2px;line-height:1.55;letter-spacing:0;border-radius:9px;font-size:.79em;color:#c6bed5;background:#ffffff10;padding-inline:7px;overflow-wrap:anywhere}
+.piece[data-open] .source-ref{cursor:pointer}
 .body code{font:14px/1.5 Consolas,monospace;color:#d4cbec}
 .body pre{white-space:pre-wrap}
 .body img,.body svg{display:block;width:100%;max-width:100%;object-fit:contain;max-height:455px;height:auto;margin:5px auto}
