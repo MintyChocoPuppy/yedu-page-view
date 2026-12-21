@@ -1,11 +1,13 @@
 {
   "manifest_version": 3,
   "name": "页读 · 对话翻页",
-  "description": "把 ChatGPT 对话按章节分页。在书页上直接使用原生输入框和互动组件，选中文字追问，便条随页保存在本机。",
-  "version": "0.3.1",
+  "description": "把 ChatGPT 对话按章节分页。每张追问便条使用独立的原生分支，支持书页上提问、互动和分支分页阅读。",
+  "version": "0.4.2",
   "minimum_chrome_version": "114",
   "action": {"default_title": "打开或关闭页读"},
   "background": {"service_worker":"worker.js"},
   "permissions":["activeTab","scripting"],
+  "optional_host_permissions":["https://chatgpt.com/*"],
+  "options_page":"connect.html",
   "commands":{"_execute_action":{"suggested_key":{"default":"Alt+Shift+B"}}}
 }

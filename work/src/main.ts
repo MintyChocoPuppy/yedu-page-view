@@ -1,5 +1,8 @@
 import {Composer,SelectionTools,type PickedText} from './compose'
-import {Notebook,type Anchor,type Note} from './notes'
+import {Notebook,bookKey,draftPath,type Anchor,type Note,type Destination} from './notes'
+import {ForkGate,checkCandidate,listen,menuFor,paper,proof,request,supported,navLink} from './fork'
+import {openRoom} from './room'
+import {LeafReader} from './leaf'
 import {Margin} from './margin'
 import {Contents} from './contents'
 import {NativeLayer} from './layer'
@@ -9,9 +12,59 @@ import {Layout,Page,mount} from './pages'
 import {findRoot,streaming,readTurns,Block,Turn} from './source'
 
 const ROOT='folio-root',CLOSE='folio-close'
-function boot(){
+type Transfer={host:HTMLElement;dispose:()=>void;signal:AbortSignal;previous?:HTMLElement|null;creating?:boolean}
+async function launch(transfer?:Transfer){
   const existing=document.getElementById(ROOT)
-  if(existing){existing.dispatchEvent(new Event(CLOSE));return}
+  if(existing&&existing!==transfer?.host){existing.dispatchEvent(new Event(CLOSE));return}
+  if(!supported()||!bookKey()){boot();return}
+  const path=location.pathname
+  const stopped=()=>path!==location.pathname||transfer?.signal.aborted
+  const deadline=Date.now()+4800
+  let ctx=await request('context')
+  while(!stopped()&&Date.now()<deadline&&(!ctx?.ok||transfer?.creating&&ctx.view==='home'&&!ctx.select)){
+    await new Promise(r=>setTimeout(r,150))
+    ctx=await request('context')
+  }
+  if(stopped()){transfer?.dispose();return}
+  if(!transfer&&document.getElementById(ROOT))return
+  if(transfer){
+    // Keep the mounted page while ChatGPT swaps visible thread containers.
+    // The prior editor must never be made available on the new route.
+    if(ctx.ok&&ctx.view==='candidate'){
+      const match=await checkCandidate(ctx,transfer.signal)
+      if(stopped()){transfer.dispose();return}
+      transfer.dispose()
+      if(match?.ok){openRoom(match as any,launch);return}
+      boot('','分支未接入。请在原书页选择「关联已有分支」。');return
+    }
+    const until=Date.now()+8000
+    while(!stopped()&&Date.now()<until&&(!findRoot()||transfer.previous===findRoot()))
+      await new Promise(r=>setTimeout(r,120))
+    const stale=stopped()||transfer.previous!=null&&transfer.previous===findRoot()
+    transfer.dispose()
+    if(stale)return
+    if(transfer.creating&&ctx.view!=='room'){boot('','分支未接入。请在原书页选择「关联已有分支」。');return}
+  }
+  if(ctx.ok&&ctx.view==='candidate'){
+    const pending=el('div');pending.id=ROOT;pending.dataset.view='checking'
+    const r=pending.attachShadow({mode:'open'}),shade=el('div','stage')
+    const label=el('div','fork-check','正在核对原回答和独立分支…')
+    const quit=btn('quit','取消接入','flat','');quit.append('取消');label.append(quit);shade.append(label)
+    r.append(el('style','',css),shade);document.body.append(pending)
+    const abort=new AbortController()
+    const cancel=()=>{abort.abort();pending.remove()}
+    pending.addEventListener(CLOSE,cancel,{once:true});quit.onclick=cancel
+    const match=await checkCandidate(ctx,abort.signal)
+    if(abort.signal.aborted)return
+    pending.remove()
+    if(path!==location.pathname)return
+    if(match?.ok){openRoom(match as any,launch);return}
+    boot('','未找到匹配的原回答，未关联便条。');return
+  }
+  if(ctx.ok&&ctx.view==='room'){openRoom(ctx as any,launch);return}
+  boot(ctx.select,ctx.view==='unlinked'?'此分支已解除关联，可独立阅读。':'',ctx.main,ctx.anchor)
+}
+function boot(select='',notice='',main=false,draftAnchor?:Anchor){
   const host=el('div');host.id=ROOT;host.dataset.version=VERSION
   const shadow=host.attachShadow({mode:'open'})
   const style=el('style','',css)
@@ -58,7 +111,17 @@ function boot(){
   const pick=new SelectionTools(shadow,sheet,()=>mode==='read'&&map.hidden&&!margin.visible,signal)
   stage.append(pick.bar)
   const writer=new Composer(layer,(intent,text)=>{
-    if(!book.active){book.start(intent,[...known,...frames.map(f=>f.turn.key)],text);schedule()}
+    if(!book.active&&(DEMO||intent.mode==='main')){book.start(intent,[...known,...frames.map(f=>f.turn.key)],text);schedule()}
+  })
+  const gate=new ForkGate(stage,()=>write(undefined,undefined,true),notify)
+  const leaf:LeafReader=new LeafReader(stage,{
+    blocks:pair=>leaf.active?.branch?[]:book.blocks(pair),
+    show:(b,i)=>{
+      if(mode==='read'&&b.source.isConnected&&layer.open(b,i)){mode='native';openedKey=b.key}
+    },
+    reconnect:(n,target)=>{void enterBranch(n,'full',target)},
+    ask:n=>{if(n.branch)void enterBranch(n,'ask');else write(undefined,n)},
+    exit:closeNote,pending:n=>book.active===n
   })
   let current=0,following=false,busy=false,dirty=0,toastId=0,streamTimer=0,route=location.pathname
   let panels:Page[]=[],previousPage='',mode:'read'|'native'|'input'='read',ready=false
@@ -69,6 +132,81 @@ function boot(){
   let pending: {dir:number;keys:Set<string>;time:number}|null=null
   let pendingTarget:{key:string;time:number}|null=null
   let pendingPage:{note:Note;time:number}|null=null,restored=false
+  let incoming=select,connecting=false,syncing=false,returnUntil=0,transferring=false
+  const preview=()=>paper(sheet,rail,name.textContent||'',contents.tab.textContent||'')
+  function restoreDraftAnchor(a:Anchor,edit=false){
+    let pos=-1
+    for(const [i,p] of panels.entries())if(p.parts.some(f=>f.key===a.key&&f.start<=a.start))pos=i
+    if(pos>=0)go(pos)
+    else if(a.seed){
+      const byText=panels.findIndex(p=>p.parts.some(f=>f.node.textContent?.includes(a.seed)))
+      if(byText>=0)go(byText)
+    }
+    if(edit)write(undefined,undefined,true)
+    else notify('尚未发送分支问题，未添加便条。')
+  }
+  function selectBranch(n:Note,edit=false){
+    if(mode!=='read'||gate.visible)return
+    if(leaf.active)leaf.close()
+    const pos=book.page(n)
+    if(pos!==undefined)go(pos)
+    if(edit){closeNote();write(undefined,undefined,true)}
+    else {showNote(n);if(pos===undefined)locateNote(n)}
+  }
+  async function enterBranch(n:Note,show:'read'|'ask'|'full',target?:Destination){
+    if(connecting||!n.branch||signal.aborted)return
+    connecting=true
+    const link=navLink(n.branch.path)
+    const result=await request('reopen',{id:n.id,show,preview:book.page(n)===current?preview():undefined,here:!!link,target})
+    connecting=false
+    if(signal.aborted||location.pathname!==route)return
+    if(result.here&&link?.isConnected&&link.pathname===n.branch.path&&link.origin===location.origin){
+      returnUntil=Date.now()+11500
+      link.click()
+      window.setTimeout(()=>{if(!signal.aborted&&location.pathname===route&&!transferring&&Date.now()>=returnUntil)notify('未能切换聊天，请从历史记录打开已有分支。')},11700)
+      return
+    }
+    if(!result.ok)notify('未能连接原分支，请先检查聊天是否仍可访问。')
+    else if(result.newTab)notify('若分支未自动接入，在新标签页点一次页读。')
+  }
+  listen(signal,m=>{
+    if(location.pathname!==route||signal.aborted)return {ok:false}
+    if(m.op==='draft'&&gate.pending===m.item?.id){
+      gate.close(false);notify('分支已打开，发送后会保存便条。');return {ok:true}
+    }
+    if(m.op==='already'&&gate.pending===m.id){
+      gate.close(false);notify('该分支已有独立便条，已打开原关联。');return {ok:true}
+    }
+    if((m.op==='bound'||m.op==='updated')&&m.item?.branch?.origin===route){
+      const item=book.replaceBranch(m.item)
+      if(!item)return {ok:false}
+      const started=gate.pending===item.id
+      if(started)gate.close(false)
+      markNotes();margin.refresh();leaf.refresh()
+      if(started&&mode==='read'&&book.page(item)===current)showNote(item)
+      return {ok:true,preview:m.op==='bound'&&book.page(item)===current?preview():undefined}
+    }
+    if(m.op==='home'){
+      if(m.anchor){restoreDraftAnchor(m.anchor,!!m.main);return {ok:true}}
+      const item=book.items.get(m.id)
+      if(!item?.branch)return {ok:false}
+      selectBranch(item,!!m.main);return {ok:true}
+    }
+    return {ok:false}
+  })
+  async function sync(){
+    if(signal.aborted||!ready||!supported()||syncing||location.pathname!==route)return
+    if(gate.visible)void gate.status()
+    syncing=true
+    try{
+      await book.syncBranches()
+      if(!signal.aborted){
+        if(margin.item?.branch&&!book.items.has(margin.item.id)){leaf.close();closeNote()}
+        markNotes();margin.refresh();leaf.refresh()
+      }
+    }finally{syncing=false}
+  }
+  window.addEventListener('focus',()=>{void sync()},{signal})
   const clearHighlight=()=>{if(typeof CSS!=='undefined'&&CSS.highlights)CSS.highlights.delete('folio-note-anchor')}
   function highlightAnchor(){
     clearHighlight()
@@ -132,7 +270,7 @@ function boot(){
     margin.resize()
   }
   function leave(){
-    life.abort();changes.disconnect();writer.close();layer.close();book.store.flush();layout.clear();clearHighlight()
+    life.abort();changes.disconnect();writer.close();layer.close();gate.close();leaf.close();book.store.flush();layout.clear();clearHighlight()
     for(const id of [dirty,toastId,streamTimer])clearTimeout(id)
     frames=[];panels=[];blockMap.clear();book.live.clear()
     host.remove()
@@ -197,7 +335,7 @@ function boot(){
     prev.disabled=current===0&&!virtual
     next.disabled=current+1>=panels.length&&!virtual
     askLabel.textContent=DEMO?'模拟提问':'询问 ChatGPT'
-    askTag.textContent=!p||current===panels.length-1?'继续正文':'页边追问'
+    askTag.textContent=!p||current===panels.length-1?'继续正文':DEMO?'页边追问':'独立追问'
     ask.title='展开原生输入框 · '+askTag.textContent
     memo.classList.toggle('marked',notesAt(current)>0)
     margin.edge.style.visibility=map.hidden?'visible':'hidden';margin.mark(current);margin.refresh()
@@ -298,12 +436,19 @@ function boot(){
   function sample(){
     clearTimeout(dirty)
     dirty=0
-    if(signal.aborted||!ready)return
+    if(signal.aborted||!ready||transferring)return
     if(location.pathname!==route){
+      if(gate.inFlight||returnUntil>Date.now()){
+        if(!bookKey())return
+        transferring=true
+        void launch({host,signal,creating:gate.inFlight,previous:thread,dispose:()=>{gate.close(false);leave()}})
+        return
+      }
       // A new chat receives its permanent URL when the first message is sent.
       if(!route.includes('/c/')&&location.pathname.includes('/c/')){route=location.pathname;book.store.updateBook()}
       else {leave();return}
     }
+    if(gate.visible)return
     if(mode==='native'){
       if(layer.valid)return
       hideNative();notify('原组件已被网页更新，已返回书页')
@@ -316,7 +461,7 @@ function boot(){
     const active=streaming()
     if(root!==thread){
       changes.disconnect();thread=root
-      if(root)changes.observe(root,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['aria-checked','aria-pressed','aria-valuenow','data-state','data-is-streaming','src','hidden']})
+      if(root)changes.observe(root,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['aria-checked','aria-pressed','aria-valuenow','data-state','data-is-streaming','data-talvt-turn-state','src','hidden']})
     }
     const turns=root?readTurns(root):[]
     const receipt=book.receive(turns,active)
@@ -356,7 +501,7 @@ function boot(){
         status.textContent=book.active?'页边追问生成中':'页边追问已存入便条'
         status.classList.toggle('live',!!book.active)
       }
-      margin.refresh()
+      margin.refresh();leaf.refresh()
       if(!pendingTarget&&!pending)return
     }
     if(held&&!pendingTarget&&!pending){
@@ -407,19 +552,43 @@ function boot(){
       }
     }
     paint(true)
+    if(leaf.active)leaf.refresh()
+    if(incoming){
+      const item=book.items.get(incoming);incoming=''
+      if(item?.branch)selectBranch(item,main)
+      else if(draftAnchor)restoreDraftAnchor(draftAnchor,main)
+    }
   }
   function schedule(){
     if(!dirty&&!signal.aborted)dirty=window.setTimeout(sample,120)
   }
   const changes=new MutationObserver(schedule)
   let openedKey=''
-  function write(selected?:PickedText,threadNote?:Note){
-    if(mode!=='read')return
+  function write(selected?:PickedText,threadNote?:Note,forceMain=false){
+    if(mode!=='read'||transferring||location.pathname!==route)return
+    if(threadNote?.branch){void enterBranch(threadNote,'ask');return}
     if(book.hasPending){notify('正在等网页确认上一条提问');return}
     if((book.active||busy)&&selected){notify('这轮回复完成后可引用选文');return}
     closeMap();pick.reset();following=false
-    const anchor=threadNote?{...threadNote.anchor,quote:''}:anchorFor(selected)
-    const side=!!selected||!!threadNote||current<panels.length-1
+    const anchor=threadNote?{...threadNote.anchor,quote:threadNote.type==='memo'?threadNote.anchor.quote:''}:anchorFor(selected)
+    const side=!forceMain&&(!!selected||!!threadNote||current<panels.length-1)
+    if(!DEMO&&side){
+      if(leaf.active)leaf.close()
+      if(!bookKey()||draftPath(location.pathname)||!book.local||!supported()){notify('独立追问需要已保存的聊天和本机便条存储。');return}
+      if(busy||streaming()){notify('请等当前回答生成完毕后再创建分支。');return}
+      const index=frames.findIndex(f=>f.turn.blocks.some(b=>b.key===anchor.key))
+      let turn=frames[index]?.turn
+      if(turn?.prompt!==undefined&&!turn.combined&&frames[index+1]?.turn.prompt===undefined)turn=frames[index+1]?.turn
+      if(!turn?.node.isConnected){
+        if(thread&&anchor.offset!==undefined)thread.scrollTo({top:anchor.offset+1,behavior:'instant' as ScrollBehavior})
+        notify('正在载入原回答。载入后请再次选择页边追问。');schedule();return
+      }
+      if(!turn.reply.length||!menuFor(turn)){notify('网页未提供该回答的分支入口，已保留书页。');return}
+      const item=book.create('chat',anchor),view=preview()
+      item.anchor.page=current
+      item.branch={path:'',origin:location.pathname,source:turn.key,proof:proof(turn),updated:Date.now(),parentTitle:view.name,pages:view.total,chapter:view.chapter}
+      gate.open({item,turn,preview:view});return
+    }
     const excerpt=[...sheet.querySelectorAll<HTMLElement>('.piece:not(.crop)>.body')].map(n=>n.innerText.trim()).join('\n').trim()
     if(!writer.open({anchor,mode:side&&anchor.key?'margin':'main',parent:threadNote?.type==='chat'?threadNote.id:undefined},current+1,excerpt,!!book.active||busy)){
       notify('当前网页未提供可展开的输入框，书页已保留');return
@@ -468,14 +637,22 @@ function boot(){
       case 'note-prev':margin.cycle(-1);highlightAnchor();break
       case 'note-next':margin.cycle(1);highlightAnchor();break
       case 'find-note-page':if(margin.item)locateNote(margin.item);break
-      case 'expand-note':margin.toggleSize();break
+      case 'expand-note':
+        if(margin.item?.type==='chat')leaf.open(margin.item,current+1)
+        else margin.toggleSize()
+        break
+      case 'read-note':if(margin.item)leaf.open(margin.item,current+1);break
+      case 'open-branch':if(margin.item?.branch)void enterBranch(margin.item,'read');break
       case 'remove-note':void margin.erase().then(ok=>{if(ok){held=false;highlightAnchor();sample();markNotes()}});break
       case 'continue-note':if(margin.item)write(undefined,margin.item);break
       case 'quote-ask':{const item=pick.take();if(item)write(item);break}
       case 'quote-note':{const item=pick.take();if(item)showNote(undefined,item);break}
       case 'save':closeNote();break
       case 'ask':write();break
-      case 'ask-margin':writer.change('margin');break
+      case 'ask-margin':
+        if(DEMO)writer.change('margin')
+        else {hideNative();write(undefined,book.create('memo',anchorFor()))}
+        break
       case 'ask-main':writer.change('main');break
       case 'insert-quote':writer.insertQuote();break
       case 'question-prev':layer.step(-1);break
@@ -574,10 +751,12 @@ function boot(){
   },{passive:false})
   window.addEventListener('keydown',e=>{
     if(e.defaultPrevented||e.ctrlKey||e.metaKey||e.altKey||e.isComposing)return
+    if(gate.visible){gate.keyboard(e);return}
     if(mode!=='read'){
       layer.keyboard(e)
       return
     }
+    if(leaf.active){leaf.keyboard(e);return}
     if(e.key==='Tab'){
       const layer=!note.hidden?note:!pick.bar.hidden?pick.bar:phone
       const controls=[...layer.querySelectorAll<HTMLElement>('textarea,input,button:not(:disabled),[tabindex="0"]')].filter(n=>
@@ -625,6 +804,7 @@ function boot(){
   void book.load().then(()=>{
     if(signal.aborted)return
     ready=true;sample();watch();stage.focus({preventScroll:true})
+    if(notice)notify(notice)
   })
 }
-boot()
+void launch()

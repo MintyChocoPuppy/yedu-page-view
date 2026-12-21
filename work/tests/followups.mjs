@@ -114,8 +114,8 @@ async function run(width,mobile){
       await side()
       assert.equal(await current(),original)
       await click('expand-note')
-      assert.equal(await notes.evaluate(n=>n.classList.contains('enlarged')),true)
-      await click('expand-note');await click('save')
+      assert.equal(await host.locator('.leaf .folio-page').count(),1)
+      await host.locator('.leaf [data-leaf=back]').click();await click('save')
       assert.deepEqual(errors,[])
       console.log(width+' mobile composer, existing draft, quoted memo, streamed side reply, drawer and expand OK')
       return

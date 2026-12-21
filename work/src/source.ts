@@ -15,6 +15,19 @@ export interface Block {
 }
 export interface Turn { key: string; blocks: Block[]; node: HTMLElement; prompt?:string; reply:Block[]; combined:boolean }
 
+// ChatGPT now appends a navigation row below the answer as a sibling of
+// its action bar. Only accept the site's own chat links outside user content.
+export function sourceLink(turn:HTMLElement){
+  const options=[...turn.querySelectorAll<HTMLAnchorElement>('a[href*="/c/"]')].filter(a=>{
+    if(a.origin!==location.origin||!/^\/(?:g\/[^/?#]+\/)?c\/[A-Za-z0-9_-]+\/?$/.test(a.pathname)||
+       a.closest('[data-turn-response],[data-dil-response],[data-user-message-bubble],[data-message-author-role],.markdown,[data-d-component=card]'))return false
+    const label=(a.parentElement?.textContent||'').trim()
+    return /^(?:接续自|接續自|分支自|分支来自|分支來自|Branched from|Continued from)\s*/i.test(label)&&
+      (!!a.closest('[data-talvt-turn-state]')||!!a.parentElement?.parentElement?.previousElementSibling?.matches('[data-markdown-copy]'))
+  })
+  return options.length===1?options[0]:undefined
+}
+
 const USER = [
   '[data-message-author-role="user"]', '[data-turn="user"]', '[data-turn-user]', '[data-turn-request]',
   '[data-testid="user-message"]', '[data-testid="user-message-content"]',
@@ -114,6 +127,8 @@ export function findRoot(): HTMLElement | null {
 export function streaming(): boolean {
   return !!locate([
     '[data-testid="stop-button"]', '[data-testid="stop-generating-button"]',
+    '[data-talvt-turn-state="in_progress"]','form[data-chatgpt-composer] button[aria-label="停止"]',
+    'form[data-chatgpt-composer] button[aria-label="Stop" i]',
     'button[aria-label^="Stop generating" i]', 'button[aria-label^="Stop streaming" i]',
     'button[aria-label^="停止生成"]', 'button[aria-label^="停止流式"]',
     '[data-is-streaming="true"]', '[data-streaming="true"]', '[data-is-streaming=""]', '.result-streaming',
@@ -237,6 +252,9 @@ function splitQuiz(card: HTMLElement, shown: (e: Element) => boolean, emit: Emit
 
 function sample(node: HTMLElement, key: string, shown: (e: Element) => boolean): Block[] {
   const blocks: Block[] = []
+  const link=sourceLink(node)
+  const prefix=link?.parentElement
+  const sourceRow=prefix?.parentElement?.previousElementSibling?.matches('[data-markdown-copy]')?prefix.parentElement:prefix
   const levelOf=headingReader()
   const emit: Emit = (kind, source, target, level,quiz) => {
     const block: Block = { key: key + ':' + blocks.length, kind, source }
@@ -248,7 +266,7 @@ function sample(node: HTMLElement, key: string, shown: (e: Element) => boolean):
     blocks.push(block)
   }
   function visit(el: HTMLElement, inBody: boolean, userBranch: boolean) {
-    if (!shown(el)) return
+    if (el===sourceRow||!shown(el)) return
     const body = inBody || el.matches(BODY)
     // One virtualized turn can contain both the prompt and its answer.
     const user = el.matches(USER) || (userBranch && !el.matches(ASSISTANT))

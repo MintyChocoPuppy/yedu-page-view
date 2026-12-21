@@ -20,6 +20,8 @@ export class Margin{
   private foot=el('div','note-actions')
   private remove=btn('remove-note','移除本地便条','flat','')
   private ask=btn('continue-note','在本页继续追问','note-continue','ask')
+  private read=btn('read-note','便条分页阅读','flat','')
+  private connect=btn('open-branch','打开分支原生组件','flat','')
   private sub=el('small','note-state')
   private locate=btn('find-note-page','尝试载入原页','flat','')
   private pendingConfirm=false
@@ -38,7 +40,8 @@ export class Margin{
     this.text.maxLength=12000;this.text.placeholder='写下这一页的疑问、理解或记忆线索…'
     this.text.setAttribute('aria-label','便条内容')
     this.head.append(this.label,this.prev,this.next,this.add,this.expanded,this.done)
-    this.locate.append('载入原页');this.foot.append(this.remove,this.locate,this.ask)
+    this.read.append('分页');this.connect.append('原件')
+    this.locate.append('载入原页');this.foot.append(this.remove,this.read,this.connect,this.locate,this.ask)
     this.panel.append(this.head,this.quote,this.text,this.answers,this.sub,this.foot)
     this.text.addEventListener('input',()=>{
       const n=this.active
@@ -83,7 +86,9 @@ export class Margin{
     this.text.value=n.body;this.text.hidden=n.type!=='memo'
     this.answers.hidden=n.type==='memo'
     this.answers.replaceChildren();this.cachedBlocks.clear()
-    this.ask.replaceChildren(el('span','',n.type==='memo'?'本页追问':'继续追问'))
+    this.ask.replaceChildren(el('span','',n.type==='memo'?'本页追问':n.branch||DEMO?'继续追问':'另开分支'))
+    this.expanded.title=n.type==='chat'?'分页阅读':'放大或还原便条'
+    this.expanded.setAttribute('aria-label',this.expanded.title)
     this.refresh()
     if(n.type==='memo')this.text.focus({preventScroll:true})
     else this.done.focus({preventScroll:true})
@@ -132,23 +137,26 @@ export class Margin{
     this.label.textContent=(missing?'原页未载入':'第 '+(page+1)+' 页')+
       (position>=0&&all.length>1?' · '+(position+1)+'/'+all.length:n.type==='chat'?' · 追问':' · 便条')
     this.add.disabled=missing
-    this.ask.disabled=!!this.collection.active||missing
+    this.ask.disabled=!!this.collection.active||missing&&!n.branch
     this.locate.hidden=!missing||n.anchor.offset===undefined
-    this.ask.hidden=!this.locate.hidden
+    this.ask.hidden=!this.locate.hidden&&!n.branch
+    this.connect.hidden=!n.branch||missing
+    this.read.hidden=missing||n.type==='memo'&&!n.body.trim()
     this.panel.classList.toggle('generating',pending)
     this.remove.disabled=pending||!this.collection.items.has(n.id)
-    this.remove.textContent=this.pendingConfirm?(n.type==='memo'?'确认删除':'确认移回正文'):n.type==='memo'?'删除便条':'移回正文'
-    this.sub.textContent=this.pendingConfirm?(n.type==='memo'?'再次点击会删除本机的这张便条。':'仅移除本机关联，问答会重新参与正文分页。'):
+    this.remove.textContent=this.pendingConfirm?(n.type==='memo'?'确认删除':n.branch?'确认解除':'确认移回正文'):n.type==='memo'?'删除便条':n.branch?'解除关联':'移回正文'
+    this.sub.textContent=this.pendingConfirm?(n.type==='memo'?'再次点击会删除本机的这张便条。':n.branch?'仅移除本机便条。原生分支聊天继续保留。':'仅移除本机关联，问答会重新参与正文分页。'):
       pending?'正在生成，翻页后仍会继续…':!this.collection.local?'本地存储不可用，本次打开期间保留':
-      n.type==='memo'?'自动保存在本机':'本机保存文字 · 问答也保留在原对话'
+      n.type==='memo'?'自动保存在本机':n.branch?'独立分支 · 点「原件」操作互动组件':'本机保存文字 · 问答也保留在原对话'
     if(n.type!=='chat')return
-    const parts=n.exchanges.map(e=>this.collection.blocks(e))
+    const parts=n.exchanges.map(e=>n.branch?[]:this.collection.blocks(e))
     const signature=n.exchanges.map((e,i)=>e.question+'|'+e.answer+'|'+parts[i].map(b=>stamp(b)+b.source.isConnected).join()).join('|')+pending
     if(signature===this.last)return
     this.last=signature
     const scroll=this.answers.scrollTop
     const content=document.createDocumentFragment()
     this.cachedBlocks.clear()
+    if(n.branch&&!n.exchanges.length)content.append(el('div','room-empty','已连接独立分支。点击「继续追问」开始讨论。'))
     for(const [i,pair] of n.exchanges.entries()){
       const q=el('p','note-question',pair.question)
       const a=el('div','note-answer')
@@ -162,7 +170,7 @@ export class Margin{
       }else{
         const busy=pending&&i===n.exchanges.length-1
         a.append(el('div','saved-answer',pair.answer||(busy?'等待回复…':'回答尚未载入，可稍后在原对话查看。')))
-        if(pair.answer&&!busy)a.append(el('small','fallback-hint','本地文字副本 · 原组件随对话加载'))
+        if(pair.answer&&!busy&&!n.branch)a.append(el('small','fallback-hint','本地文字副本 · 原组件随对话加载'))
       }
       content.append(q,a)
     }
@@ -180,7 +188,7 @@ export class Margin{
         row.type='button';row.dataset.memo=n.id
         row.setAttribute('aria-current',String(page===current))
         const label=el('div','note-row-label')
-        label.append(el('b','',n.type==='memo'?'便条':'追问 · '+n.exchanges.length+' 轮'),
+        label.append(el('b','',n.type==='memo'?'便条':(n.branch?'分支':'追问')+' · '+n.exchanges.length+' 轮'),
           el('span','',page===undefined?'原页待载入':'第 '+(page+1)+' 页'))
         row.append(label)
         if(n.anchor.quote)row.append(el('small','',short(n.anchor.quote,64)))

@@ -2,6 +2,7 @@ import {btn,el} from './render'
 import {composer,composerForm} from './source'
 import type {NativeLayer} from './layer'
 import type {Intent,AskMode} from './notes'
+import {draftPath} from './notes'
 
 const textarea=(el:HTMLElement):el is HTMLTextAreaElement|HTMLInputElement=>
   el instanceof HTMLTextAreaElement||el instanceof HTMLInputElement
@@ -40,8 +41,13 @@ export class Composer{
   private hint=el('div','ask-hint')
   private insert=btn('insert-quote','将所选原文追加到原生草稿','add-quote','')
   private session?:{editor:HTMLElement;form:HTMLElement;intent:Intent;page:number;signal:AbortController;inserted:boolean;excerpt:string;whileBusy:boolean;submitted:boolean}
-  constructor(private layer:NativeLayer,private arm:(intent:Intent,text:string)=>void){
-    this.main.append('继续正文');this.margin.append('页边追问')
+  constructor(private layer:NativeLayer,private arm:(intent:Intent,text:string)=>void,private branch=false){
+    this.main.append(branch?'返回正文':'继续正文');this.margin.append(branch?'独立分支':'页边追问')
+    if(branch){
+      this.main.title='切回原对话继续正文，分支草稿留在当前输入框'
+      this.main.setAttribute('aria-label',this.main.title)
+      this.margin.setAttribute('aria-label','在此独立分支继续追问')
+    }
     this.tabs.append(this.margin,this.main)
     this.insert.append('追加引用')
     this.info.append(this.hint,this.insert)
@@ -53,7 +59,7 @@ export class Composer{
     this.margin.disabled=!intent.anchor.key
     this.margin.setAttribute('aria-pressed',String(side))
     this.main.setAttribute('aria-pressed',String(!side))
-    this.margin.textContent=intent.parent?'继续追问':'页边追问'
+    this.margin.textContent=this.branch?'独立分支':intent.parent?'继续追问':'页边追问'
     this.insert.hidden=(!intent.anchor.quote&&(!s.excerpt||!side))||s.inserted||s.whileBusy
     this.insert.textContent=intent.anchor.quote?'追加引用':'引用本页'
     this.insert.title=intent.anchor.quote?'在草稿末尾加入选文':'将本页文字放入可编辑的输入框'
@@ -61,7 +67,8 @@ export class Composer{
     const title=side?'附在第 '+page+' 页 · '+(intent.parent?'同一张便条':'正文页码不变'):'续写正文 · 从末页继续'
     const detail=s.whileBusy?'可在原生输入框停止生成或准备草稿':intent.anchor.quote?(s.inserted?'已引入选文，可编辑':'已有草稿，按需追加')+' · '+intent.anchor.quote:
       s.inserted?'已把本页文字加入草稿，发送前可编辑':
-      side?'这轮问答保存在本机，也会留在原对话':'新问答会排入正文，生成时可回翻'
+      this.branch?draftPath(location.pathname)?'首次发送后保存便条 · 发送前请勿刷新':'仅在当前分支发送，正文页码保持不变':
+      side?'本地预设问答，仅演示便条，不会创建真实分支':'新问答会排入正文，生成时可回翻'
     this.hint.replaceChildren(el('b','',title),el('small','',detail))
     this.hint.title=detail
     this.info.dataset.mode=intent.mode
@@ -72,7 +79,7 @@ export class Composer{
   }
   change(mode:AskMode){
     const s=this.session
-    if(!s||mode==='margin'&&!s.intent.anchor.key)return
+    if(!s||this.branch&&mode!=='margin'||mode==='margin'&&!s.intent.anchor.key)return
     s.intent.mode=mode
     this.refresh()
     s.editor.focus({preventScroll:true})

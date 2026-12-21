@@ -4,8 +4,12 @@ import type {Page} from './pages'
 // Page numbers are only hints for a missing turn. A loaded page is always
 // resolved from the source fragment, character offset and a short text cue.
 export type Anchor={key:string;start:number;seed:string;page:number;quote:string;offset?:number}
-export type Exchange={keys:string[];question:string;answer:string;complete:boolean;paired:boolean}
-export type Note={id:string;type:'memo'|'chat';anchor:Anchor;created:number;body:string;exchanges:Exchange[]}
+export type Span={from:number;to:number;level?:number;open?:boolean;kind?:Block['kind']}
+export type Destination={round:number;widget:number;kind?:Block['kind']}
+export type Exchange={keys:string[];question:string;answer:string;complete:boolean;paired:boolean;spans?:Span[]}
+export type Proof={prompt:string;head:string;text:string;end:string}
+export type BranchRef={path:string;origin:string;source:string;proof:Proof;root?:string;updated:number;parentTitle:string;pages:number;chapter:string}
+export type Note={id:string;type:'memo'|'chat';anchor:Anchor;created:number;body:string;exchanges:Exchange[];branch?:BranchRef}
 export type AskMode='margin'|'main'
 export type Intent={mode:AskMode;anchor:Anchor;parent?:string}
 const tag='folio-note-1'
@@ -17,7 +21,26 @@ const valid=(item:any):item is Note=>item&&typeof item.id==='string'&&typeof ite
   ['memo','chat'].includes(item.type)&&Array.isArray(item.exchanges)&&item.exchanges.every((e:any)=>
     Array.isArray(e.keys)&&e.keys.every((k:any)=>typeof k==='string')&&typeof e.question==='string'&&typeof e.answer==='string')
 export const bookKey=()=>DEMO?'demo-3':location.pathname.match(/\/c\/([^/]+)/)?.[1]||''
-export const summary=(n:Note)=>n.type==='memo'?n.body:n.exchanges[0]?.question||'页边追问'
+export const draftPath=(path:string)=>/\/c\/local-chatgpt(?:%3a|:)[a-z0-9_-]+\/?$/i.test(path)
+export const summary=(n:Note)=>n.type==='memo'?n.body:n.exchanges[0]?.question||(n.branch?'独立分支 · 待提问':'页边追问')
+// Store positions in plain text, not the original HTML. A reopened note can
+// rebuild its heading tree even when the native conversation isn't loaded.
+export function captureAnswer(pair:Exchange,blocks:Block[]){
+  if(!blocks.length)return ''
+  const spans:Span[]=[]
+  let text=''
+  for(const b of blocks){
+    if(text.length>=100000)break
+    const t=b.source.innerText?.trim()||b.source.textContent?.trim()||b.label||(b.target?'互动组件':'')
+    if(!t)continue
+    if(text)text+='\n\n'
+    const from=text.length
+    text+=t
+    if(from<100000&&(b.kind==='title'||b.target))spans.push({from,to:Math.min(text.length,100000),level:b.kind==='title'?b.level||1:undefined,open:!!b.target,kind:b.target?b.kind:undefined})
+  }
+  if(text)pair.spans=spans
+  return limit(text,100000)
+}
 const demoKey='folio.demo.v3.'
 class Store{
   private timers=new Map<string,number>()
@@ -104,7 +127,7 @@ export class Notebook{
   async load(){
     for(const item of await this.store.read()){
       this.items.set(item.id,item)
-      for(const e of item.exchanges)for(const k of e.keys)this.links.set(k,item)
+      if(!item.branch)for(const e of item.exchanges)for(const k of e.keys)this.links.set(k,item)
     }
     this.reindex()
   }
@@ -147,6 +170,22 @@ export class Notebook{
   get hasPending(){return !!this.pending}
   get active(){return this.running?.item}
   get local(){return this.store.enabled}
+  replaceBranch(n:Note){
+    if(!n.branch||!valid(n))return
+    const old=this.items.get(n.id)
+    if(old&&(!old.branch||old.branch.updated>n.branch.updated))return
+    if(old)Object.assign(old,n)
+    else this.items.set(n.id,n)
+    this.reindex()
+    return old||n
+  }
+  async syncBranches(){
+    const items=await this.store.read()
+    if(!this.store.enabled)return
+    for(const n of items)if(n.branch)this.replaceBranch(n)
+    for(const n of this.items.values())if(n.branch&&!items.some(v=>v.id===n.id))this.items.delete(n.id)
+    this.reindex()
+  }
   ordered(){return [...this.items.values()].sort((a,b)=>b.created-a.created)}
   at(page:number){return this.byPage.get(page)??[]}
   page(note:Note){return this.positions.get(note.id)}
@@ -164,7 +203,7 @@ export class Notebook{
   }
   async erase(item:Note){
     if(this.running?.item===item||!await this.store.remove(item))return false
-    for(const pair of item.exchanges)for(const key of pair.keys)this.links.delete(key)
+    if(!item.branch)for(const pair of item.exchanges)for(const key of pair.keys)this.links.delete(key)
     this.items.delete(item.id);this.reindex();return true
   }
   start(intent:Intent,known:string[],question:string){
@@ -191,7 +230,7 @@ export class Notebook{
   private backup(pair:Exchange){
     const blocks=this.blocks(pair).filter(b=>b.source.isConnected)
     if(!blocks.length)return ''
-    return limit(blocks.map(b=>b.source.innerText?.trim()||b.source.textContent?.trim()||b.label||'').filter(Boolean).join('\n\n'),100000)
+    return captureAnswer(pair,blocks)
   }
   private restore(turns:Turn[],streaming:boolean){
     if(!this.links.size)return

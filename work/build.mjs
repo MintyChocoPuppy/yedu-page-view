@@ -9,7 +9,10 @@ const ext=join(out,'页读-Chrome')
 process.chdir(cwd)
 execFileSync(process.execPath,['node_modules/typescript/bin/tsc'],{stdio:'inherit'})
 await mkdir(ext,{recursive:true})
-for(const f of ['worker.js','manifest.json'])await copyFile(join('src',f),join(ext,f))
+for(const f of ['connect.html','connect.js','manifest.json'])await copyFile(join('src',f),join(ext,f))
+const worker=await readFile('src/worker.js','utf8')
+const bridge=await readFile('src/bridge.js','utf8')
+await writeFile(join(ext,'worker.js'),worker+'\nif(chrome.runtime?.onMessage&&chrome.tabs?.onCreated){\n'+bridge+'\n}\n')
 const {version}=JSON.parse(await readFile('src/manifest.json','utf8'))
 const bundle=async demo=>(await build({
   entryPoints:['src/main.ts'],define:{DEMO:String(demo),VERSION:JSON.stringify(version)},loader:{'.css':'text'},

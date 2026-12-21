@@ -23,10 +23,13 @@ chrome.action.onClicked.addListener(async tab => {
 let openDB
 function database(){
   if(!openDB)openDB=new Promise((resolve,reject)=>{
-    const request=indexedDB.open('folio-local',1)
+    const request=indexedDB.open('folio-local',2)
     request.onupgradeneeded=()=>{
-      const notes=request.result.createObjectStore('notes',{keyPath:['book','id']})
-      notes.createIndex('by-book','book')
+      const db=request.result
+      const notes=db.objectStoreNames.contains('notes')?request.transaction.objectStore('notes'):
+        db.createObjectStore('notes',{keyPath:['book','id']})
+      if(!notes.indexNames.contains('by-book'))notes.createIndex('by-book','book')
+      if(!notes.indexNames.contains('by-branch'))notes.createIndex('by-branch','child',{unique:true})
     }
     request.onsuccess=()=>{
       const db=request.result
@@ -45,7 +48,7 @@ async function handleNote(m,sender){
   if(url.origin!=='https://chatgpt.com'||!book||book!==m.book||book.length>180)throw Error()
   if(!['list','save','remove'].includes(m.op))throw Error()
   if(m.op!=='list'&&(!/^[a-zA-Z0-9-]{8,90}$/.test(m.id)||typeof m.id!=='string'))throw Error()
-  if(m.op==='save'&&(!m.item||m.item.id!==m.id||!['memo','chat'].includes(m.item.type)||
+  if(m.op==='save'&&(!m.item||m.item.branch||m.item.id!==m.id||!['memo','chat'].includes(m.item.type)||
       typeof m.item.anchor?.key!=='string'||JSON.stringify(m.item).length>2000000))throw Error()
   const db=await database()
   return new Promise((resolve,reject)=>{
@@ -54,7 +57,13 @@ async function handleNote(m,sender){
     let request
     if(m.op==='list')request=store.index('by-book').getAll(book)
     else if(m.op==='remove')store.delete([book,m.id])
-    else store.put({book,id:m.id,item:m.item})
+    else {
+      const read=store.get([book,m.id])
+      read.onsuccess=()=>{
+        if(read.result?.child)tx.abort()
+        else store.put({book,id:m.id,item:m.item})
+      }
+    }
     tx.oncomplete=()=>resolve(request?{ok:true,items:request.result.map(r=>r.item)}:{ok:true})
     tx.onabort=()=>reject(tx.error)
   })

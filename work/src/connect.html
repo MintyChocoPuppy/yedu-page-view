@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="zh-Hans"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>分支衔接 · 页读</title><style>
+*{box-sizing:border-box}body{color-scheme:dark;margin:0;background:#121215;color:#f3f2f4;font:16px/1.72 "Segoe UI","Microsoft YaHei",sans-serif}main{max-width:550px;margin:clamp(48px,12vh,160px) auto;padding:0 26px}header{color:#dac3ff;font-size:14px;font-weight:600;letter-spacing:.1em}h1{font-size:28px;line-height:1.4;margin:14px 0}p{color:#bfbcc7;margin:12px 0 24px}section{border-block:1px solid #333139;padding:16px 0;display:flex;align-items:center;justify-content:space-between;gap:16px}b{font-size:16px}button{border-radius:22px;font:inherit;cursor:pointer;border:0;color:#211530;background:#d4b9ff;padding:8px 19px;font-weight:600}button:disabled{opacity:.52}button.off{background:#37353b;color:white}small{font-size:13px;display:block;color:#aba7b4;margin-top:12px}output{color:#f3cf95;display:block;font-size:14px;margin-top:12px}
+</style><script defer src="connect.js"></script></head><body><main>
+<header>页读　/　分支设置</header><h1>自动接入分支标签页</h1>
+<p>在当前标签页创建分支时，页读默认会自动接入。如果 ChatGPT 另开了标签页，在新页点击页读或按 Alt + Shift + B 即可。也可以选择允许页读自动接入新标签页。</p>
+<section><b id="label">正在检查权限…</b><button id="toggle" disabled>开启自动衔接</button></section>
+<small>开启后，Chrome 会允许页读读取和更改 chatgpt.com 上的数据。页读只在你主动阅读、创建或打开分支时加载阅读器，不会自动发送问题。可随时在此关闭。</small>
+<output id="status" role="status"></output></main></body></html>
