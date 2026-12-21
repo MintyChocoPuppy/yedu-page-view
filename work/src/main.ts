@@ -83,7 +83,7 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor,resume:View|und
   const first=btn('home','当前已读内容的第一页'),prev=btn('prev','上一页'),next=btn('next','下一页'),last=btn('latest','回到末页并跟随新内容')
   const count=btn('overview-count','查看全部书页','summary','')
   nav.append(first,prev,contents.tab,count,next,last)
-  const footer=el('div','composer')
+  const footer=el('div','composer fixed-dock')
   const ask=btn('ask',DEMO?'发起本地模拟提问':'在书页上展开 ChatGPT 输入框','ask','ask')
   const arrow=el('span');arrow.append(icon('chevron'))
   const askLabel=el('span','ask-name'),askTag=el('b','ask-tag')
@@ -101,8 +101,8 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor,resume:View|und
   mapTop.append(contents.header,sectionCount,btn('close-map','关闭总览','ic','exit'))
   map.append(mapTop,more,contents.directory,grid);map.hidden=true
   const toast=el('div','notice');toast.hidden=true;toast.setAttribute('role','status')
-  phone.append(head,viewport,nav,rail,footer,map,toast)
-  stage.append(phone);shadow.append(style,bench,stage);document.body.append(host)
+  phone.append(head,viewport,nav,rail,map,toast)
+  stage.append(phone,footer);shadow.append(style,bench,stage);document.body.append(host)
   const layer=new NativeLayer(shadow,stage,()=>act('resume'))
   const life=new AbortController(),signal=life.signal
   const layout=new Layout(bench),book=new Notebook(notify)
@@ -159,6 +159,9 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor,resume:View|und
     const best=locate(panels,bookmark,fallback)
     if(best>=0){
       current=best
+      // A card still loading can temporarily pull the bookmarked paragraph
+      // into the preceding page. Keep seeking until that line leads again.
+      if(!fallback&&bookmark.cue&&position(panels,best)?.cue!==bookmark.cue)return
       bookmark=undefined
       return
     }
@@ -314,6 +317,20 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor,resume:View|und
   function size(){
     host.style.setProperty('--zoom',String(geometry().zoom))
     margin.resize()
+    updateDock()
+  }
+  function updateDock(){
+    const active=!!panels[current],last=!active||current===panels.length-1
+    const wide=geometry().columns>1&&panels.length>1
+    const label=DEMO?'模拟提问':'询问 ChatGPT'
+    const tag=last?'继续正文':DEMO?'页边追问':'独立追问'
+    const page='第 '+(current+1)+' 页'
+    askLabel.textContent=wide&&active?(last?page+' · '+label:'追问'+page):label
+    askTag.textContent=wide&&!last&&!DEMO?'独立分支':tag
+    ask.title=(active?page+' · ':'')+tag+(DEMO?'':' · 展开原生输入框')
+    ask.setAttribute('aria-label',ask.title)
+    if(active)footer.dataset.forPage=String(current+1)
+    else delete footer.dataset.forPage
   }
   function leave(){
     if(signal.aborted)return
@@ -382,9 +399,7 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor,resume:View|und
     count.classList.toggle('live',busy&&!following)
     prev.disabled=current===0&&!virtual
     next.disabled=current+1>=panels.length&&!virtual
-    askLabel.textContent=DEMO?'模拟提问':'询问 ChatGPT'
-    askTag.textContent=!p||current===panels.length-1?'继续正文':DEMO?'页边追问':'独立追问'
-    ask.title='展开原生输入框 · '+askTag.textContent
+    updateDock()
     memo.classList.toggle('marked',notesAt(current)>0)
     margin.edge.style.visibility=map.hidden?'visible':'hidden';margin.mark(current);margin.refresh()
     last.title=busy?'返回生成中的第 '+panels.length+' 页':'回到已载入内容的末页'
@@ -514,7 +529,7 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor,resume:View|und
     const active=streaming()
     if(root!==thread){
       changes.disconnect();thread=root
-      if(root)changes.observe(root,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['aria-checked','aria-pressed','aria-valuenow','data-state','data-is-streaming','data-talvt-turn-state','src','hidden']})
+      if(root)changes.observe(root,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['aria-checked','aria-pressed','aria-valuenow','data-state','data-is-streaming','data-talvt-turn-state','data-d-component','viewBox','width','height','src','hidden']})
     }
     const turns=root?readTurns(root):[]
     const receipt=book.receive(turns,active)
@@ -672,6 +687,7 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor,resume:View|und
       if(!layer.open(b,current+1)){
         notify('此控件暂时无法在书页上展开');return
       }
+      layout.pin(b,blockMap)
       mode='native';openedKey=b.key;toast.hidden=true
       return
     }
@@ -822,7 +838,8 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor,resume:View|und
     if(e.key==='Escape'&&spread.cancel()){e.preventDefault();e.stopPropagation();return}
     if(e.key==='Tab'){
       const layer=!note.hidden?note:!pick.bar.hidden?pick.bar:phone
-      const controls=[...layer.querySelectorAll<HTMLElement>('textarea,input,button:not(:disabled),[tabindex="0"]')].filter(n=>
+      const areas=layer===phone?[phone,footer]:[layer]
+      const controls=areas.flatMap(area=>[...area.querySelectorAll<HTMLElement>('textarea,input,button:not(:disabled),[tabindex="0"]')]).filter(n=>
         !n.closest('[hidden],[inert]')&&(!rail.contains(n)||n.getAttribute('aria-current')==='true'))
       const it=controls.findIndex(n=>n===shadow.activeElement)
       if(controls.length&&(it===-1||(it===0&&e.shiftKey)||(it===controls.length-1&&!e.shiftKey))){

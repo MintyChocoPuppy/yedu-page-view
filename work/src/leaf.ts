@@ -59,7 +59,7 @@ export class LeafReader{
   private wheel=0
   private spread:Spread
   constructor(private stage:HTMLElement,private tools:ReadingTools){
-    const header=el('div','bar'),heading=el('div','heading'),foot=el('div','composer')
+    const header=el('div','bar'),heading=el('div','heading'),foot=el('div','composer fixed-dock')
     const nav=el('nav','navigator'),view=el('div','viewport')
     this.root.setAttribute('role','dialog');this.root.setAttribute('aria-label','便条分页阅读')
     this.bar.setAttribute('aria-label','便条缩略图带')
@@ -74,8 +74,8 @@ export class LeafReader{
     const head=el('div','map-top')
     head.append(this.toc.header,this.count,btn('close-map','关闭便条目录','ic','exit'))
     this.map.append(head,this.toc.directory,this.grid);this.map.hidden=true
-    this.phone.append(header,view,nav,this.bar,foot,this.map)
-    this.root.append(this.measure,this.phone)
+    this.phone.append(header,view,nav,this.bar,this.map)
+    this.root.append(this.measure,this.phone,foot)
     this.spread=new Spread(this.root,this.phone,this.bar,this.toc,{
       signal:tools.signal,blocked:()=>!this.current||!this.map.hidden||this.stage.inert,
       start:()=>{this.following=false},commit:index=>this.jump(index)
@@ -101,7 +101,7 @@ export class LeafReader{
       if(n.dataset.jump)this.jump(Number(n.dataset.jump)-1)
       if(n.dataset.open&&this.current){
         const b=this.models.get(n.dataset.open)
-        if(b?.source.isConnected)this.tools.show(b,this.pos+1)
+        if(b?.source.isConnected){this.layout.pin(b,this.models);this.tools.show(b,this.pos+1)}
         else if(this.current.branch)this.tools.reconnect(this.current,this.saved.get(n.dataset.open))
       }
     })
@@ -122,6 +122,7 @@ export class LeafReader{
     if(page<0)return false
     this.jump(page)
     this.body.querySelector<HTMLElement>('[data-open="'+key+'"]')?.focus({preventScroll:true})
+    this.layout.pin(b,this.models)
     this.tools.show(b,page+1)
     return true
   }
@@ -283,6 +284,7 @@ export class LeafReader{
       }
     }
     this.body.dataset.page=String(this.pos+1)
+    this.input.parentElement!.dataset.forPage=String(this.pos+1)
     this.body.setAttribute('aria-label','便条第 '+(this.pos+1)+' 页，共 '+size+' 页')
     this.subtitle.textContent='正文第 '+this.root.dataset.originPage+' 页 · '+(this.tools.pending(n)?'生成中':n.branch?'分支便条':n.type==='chat'?'问答便条':'手写便条')
     this.position.replaceChildren(el('b','',number(this.pos+1)),el('span','',' / '+number(size)))

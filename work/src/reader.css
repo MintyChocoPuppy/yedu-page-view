@@ -140,6 +140,12 @@ button:disabled{opacity:.24;cursor:default}
 .thumb>*{pointer-events:none}
 .thumb:hover{border-color:#aaa6b3}
 .composer{padding:5px 16px 9px;gap:8px}
+.fixed-dock{position:absolute;z-index:5;width:393px;height:52px;left:50%;top:calc(50% + var(--zoom) * 400px);transform:translate(-50%,-50%) scale(var(--zoom));transform-origin:center;pointer-events:none}
+.fixed-dock>button{pointer-events:auto;box-shadow:0 2px 10px #0006}
+.fixed-dock[inert],:is(.stage,.leaf):has(>.phone>.map:not([hidden]))>.fixed-dock{visibility:hidden}
+.leaf>.fixed-dock>.flat{background:#211f20;border-radius:18px}
+.leaf>.fixed-dock:has(.leaf-ask[hidden]){justify-content:center}
+.sliding>.fixed-dock>button{pointer-events:none}
 .ask{display:flex;flex:auto;background:#222225;border-radius:25px;border:1px solid #343436;justify-content:flex-start;height:38px;font-size:14px;padding:0 5px 0 13px;color:#b8b6be}
 .ask>svg{width:16px}
 .ask .ask-arrow{width:28px;height:28px;margin-left:auto;display:grid;place-items:center;background:#8642e5;border-radius:50%;color:white}

@@ -180,6 +180,7 @@ export class Spread{
         this.toc.decorate(box,i)
         const next=i>this.index
         box.dataset.dir=next?'next':'prev'
+        box.lastElementChild!.toggleAttribute('hidden',i!==(this.index<hi?this.index+1:this.index-1))
         box.style.left='calc(50% + '+(this.shift+(i-this.index)*step)+'px)'
         title.textContent=box.title.split('  ·  ')[1]||(next?'后文':'前文')
         caption.textContent=number(i+1)+' / '+number(this.pages.length)

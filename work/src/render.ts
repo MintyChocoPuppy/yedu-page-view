@@ -144,6 +144,10 @@ export const nativeLabel=(b:Block)=>{
 export function stamp(b:Block){
   const n=b.source
   const bits=[b.kind,b.diagram||'',String(b.level||''),String(b.quiz?.index??''),b.label||'',n.textContent||'']
+  if(b.target||b.diagram)for(const c of n.querySelectorAll('svg,[data-d-component],canvas,iframe')){
+    bits.push(c.localName,c.getAttribute('data-d-component')||'',c.getAttribute('viewBox')||'',
+      c.getAttribute('width')||'',c.getAttribute('height')||'',String(c.hasAttribute('hidden')))
+  }
   for (const c of [n,...n.querySelectorAll('img,[aria-checked],[aria-selected],[aria-pressed],[aria-valuenow],input,[data-state],[data-feedback]')]){
     if(c instanceof HTMLImageElement){const url=c.currentSrc||c.src;bits.push(url.length+' '+url.slice(-50)+' '+c.naturalWidth)}
     else if(c instanceof HTMLInputElement)bits.push(c.value,String(c.checked))

@@ -255,7 +255,7 @@ export function openRoom(data:{item:Note;preview?:Paper;show:string;target?:Dest
     const root=findRoot()
     if(root&&lastRoot!==root){
       lastRoot=root;observer.disconnect()
-      observer.observe(root,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['aria-checked','aria-pressed','aria-valuenow','data-state','data-is-streaming','data-talvt-turn-state','src']})
+      observer.observe(root,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['aria-checked','aria-pressed','aria-valuenow','data-state','data-is-streaming','data-talvt-turn-state','data-d-component','viewBox','width','height','src','hidden']})
     }
     const sending=streaming()
     const changes=history.read(root?readTurns(root):[],sending)

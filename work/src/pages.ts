@@ -4,7 +4,7 @@ import type {Block} from './source'
 export const CAP=652, GAP=14
 export type Fragment={key:string,node:HTMLElement,height:number,start:number,version:number}
 export type Page={parts:Fragment[],used:number,id:string}
-type Cached={stamp:string,kind:Block['kind'],parts:Fragment[],variant?:{limit:number,parts:Fragment[]}}
+type Cached={stamp:string,kind:Block['kind'],parts:Fragment[],pinned?:boolean,variant?:{limit:number,parts:Fragment[]}}
 const clone=(node:HTMLElement)=>node.cloneNode(true) as HTMLElement
 // Measurement is independent of viewport zoom. Use a shadow-tree layout box at
 // the fixed line width even while the page rail or the native controls are open.
@@ -12,6 +12,16 @@ export class Layout{
   private cache=new Map<string,Cached>()
   private version=0
   constructor(private bench:HTMLElement){}
+  // The initial HTML can be a short skeleton that grows as the widget
+  // hydrates. Reserve the size only once a real interaction starts. All
+  // fragments of the same native quiz share that interaction.
+  pin(block:Block,models:Map<string,Block>){
+    const target=block.target??block.source
+    for(const [key,b] of models)if((b.target??b.source)===target){
+      const item=this.cache.get(key)
+      if(item)item.pinned=true
+    }
+  }
   private height(node:HTMLElement){
     this.bench.replaceChildren(node)
     return node.offsetHeight+1
@@ -24,7 +34,7 @@ export class Layout{
       // A revealed answer cannot push later pages down. The full, variable-height
       // card is always available on the original surface, including feedback.
       const reserve=block.kind==='question'?268:0
-      const fixed=(old?.kind===block.kind?old.parts[0].height:undefined)??Math.min(CAP,Math.max(total,reserve))
+      const fixed=(old?.pinned&&old.kind===block.kind?old.parts[0].height:undefined)??Math.min(CAP,Math.max(total,reserve))
       const h=Math.min(limit,fixed)
       node.style.height=h+'px'
       if(total>h+1)node.classList.add('crop')
@@ -100,7 +110,8 @@ export class Layout{
       let entry=this.cache.get(key)
       if(!entry||entry.stamp!==fingerprint){
         const parts=this.cut(block,makeBlock(block),entry)
-        entry={stamp:fingerprint,parts,kind:block.kind};this.cache.set(key,entry)
+        const pinned=entry?.kind===block.kind&&entry.pinned
+        entry={stamp:fingerprint,parts,kind:block.kind,pinned};this.cache.set(key,entry)
       }
       return entry
     })

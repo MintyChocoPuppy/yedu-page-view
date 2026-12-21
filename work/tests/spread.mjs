@@ -18,6 +18,13 @@ try{
   const neighbors=h=>h.locator(':scope > .spread-layer [data-neighbor]').evaluateAll(els=>els.map(e=>Number(e.dataset.neighbor)).sort((a,b)=>a-b))
   const right={button:'right'}
   const drag=async(h,dx,opts={})=>{
+    const dock=h.locator(':scope > .fixed-dock')
+    const getDock=()=>dock.evaluate(n=>{
+      const r=n.getBoundingClientRect()
+      return [r.left+r.width/2-innerWidth/2,n.dataset.forPage]
+    })
+    const before=await getDock()
+    assert(Math.abs(before[0])<.5)
     const {x,y,width,height}=await h.locator(':scope > .phone > .viewport').boundingBox()
     const from=x+width*(dx<0?.87:.13),ys=y+height*.62
     await p.mouse.move(from,ys)
@@ -26,6 +33,7 @@ try{
     await h.evaluate(n=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))))
     const motion=await h.evaluate(n=>[n.classList.contains('sliding'),parseFloat(n.querySelector(':scope > .phone').style.translate)])
     assert(motion[0])
+    assert.deepEqual(await getDock(),before)
     if(!opts.edge)assert(Math.abs(motion[1]-dx)<2)
     else assert(Math.abs(motion[1])<48)
     if(opts.cancel)await p.keyboard.press('Escape')
@@ -37,6 +45,9 @@ try{
       check()
     }))
     assert.equal(await h.evaluate(n=>n.querySelector(':scope > .phone').style.translate),'')
+    const [xAfter,target]=await getDock()
+    assert(Math.abs(xAfter)<.5)
+    assert.equal(target,await h.locator(':scope > .phone .folio-page').getAttribute('data-page'))
   }
   await mainAt(1)
   const before=()=>stage.locator(':scope > .phone .track > .thumb').allTextContents()
@@ -107,7 +118,7 @@ try{
   await drag(stage,210)
   await mainAt(3)
   assert.equal(await sheet.textContent(),here)
-  console.log('1, 3 and 5 columns, passive neighbouring pages, right drag, edge spring, slow release, reverse, cancellation, two-page release and reduced motion OK')
+  console.log('1, 3, 4 and 5 columns, passive neighbouring pages, fixed centred composer and target page, right drag, edge spring, slow release, reverse, cancellation, two-page release and reduced motion OK')
   const make=async label=>{
     await act('note')
     if(await host.locator('.sheet textarea').inputValue())await act('new-note')
