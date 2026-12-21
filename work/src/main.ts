@@ -187,7 +187,10 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor){
       return {ok:true,preview:m.op==='bound'&&book.page(item)===current?preview():undefined}
     }
     if(m.op==='home'){
-      if(m.anchor){restoreDraftAnchor(m.anchor,!!m.main);return {ok:true}}
+      if(m.anchor){
+        if(mode==='read'&&!gate.visible&&!leaf.active)restoreDraftAnchor(m.anchor,!!m.main)
+        return {ok:true}
+      }
       const item=book.items.get(m.id)
       if(!item?.branch)return {ok:false}
       selectBranch(item,!!m.main);return {ok:true}

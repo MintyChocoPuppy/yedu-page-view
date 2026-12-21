@@ -12,13 +12,20 @@ await mkdir(ext)
 const manifest=JSON.parse(await readFile(join(release,'manifest.json'),'utf8'))
 assert(!manifest.content_scripts&&!manifest.host_permissions)
 assert.deepEqual(manifest.optional_host_permissions,['https://chatgpt.com/*'])
-manifest.content_scripts=[{matches:['https://chatgpt.com/c/mock-*'],js:['reader.js'],run_at:'document_idle'}]
+manifest.content_scripts=[{matches:['https://chatgpt.com/c/mock-*','https://chatgpt.com/c/local-chatgpt*'],js:['reader.js'],run_at:'document_idle'}]
 await writeFile(join(ext,'manifest.json'),JSON.stringify(manifest))
 for(const f of ['worker.js','reader.js','connect.html','connect.js'])await copyFile(join(release,f),join(ext,f))
+// Test-only hook to discard volatile Maps where a real MV3 worker would
+// suspend. The message handlers and storage code remain the release code.
+const workerFile=join(ext,'worker.js')
+const worker=await readFile(workerFile,'utf8')
+const marker='const provisional=new Map()'
+assert.equal(worker.split(marker).length,2)
+await writeFile(workerFile,worker.replace(marker,marker+'\nself.suspendFixture=()=>{trips.clear();openTabs.clear();provisional.clear();ownBoot.clear()}'))
 
 function chatSite(){
   const original='/c/mock-book'
-  const second='/c/mock-spa'
+  const second=location.pathname.startsWith('/c/local-chatgpt')?'/c/mock-restored':'/c/mock-spa'
   const draft='/c/local-chatgpt%3A00000000-0000-0000-0000-000000000001'
   let selected
   const render=(path)=>{
@@ -94,7 +101,8 @@ try{
   ctx.setDefaultTimeout(7600)
   ctx.on('weberror',e=>errors.push(e.error().message))
   const url='https://chatgpt.com/c/mock-'
-  await ctx.route('**/*',r=>r.request().url().startsWith(url)?r.fulfill({body:pageHtml,contentType:'text/html;charset=utf-8'}):r.abort())
+  const localUrl='https://chatgpt.com/c/local-chatgpt%3A00000000-0000-0000-0000-000000000001'
+  await ctx.route('**/*',r=>r.request().url().startsWith(url)||r.request().url()===localUrl?r.fulfill({body:pageHtml,contentType:'text/html;charset=utf-8'}):r.abort())
   const sw=ctx.serviceWorkers()[0]||await ctx.waitForEvent('serviceworker',{timeout:11500})
   const rows=()=>sw.evaluate(async()=>new Promise((resolve,reject)=>{
     const req=indexedDB.open('folio-local')
@@ -222,6 +230,56 @@ try{
   assert.deepEqual(await rows(),savedRows)
   assert.deepEqual(errors,[])
   console.log('393 x 852 compact branch, fullscreen note navigation, exit without sending, original page/draft restored and no orphan note OK')
+  const uncommitted=await ctx.newPage()
+  await uncommitted.goto(localUrl)
+  const room=uncommitted.locator('#folio-root')
+  await room.locator('[data-act=exit]').click()
+  await narrow.bringToFront()
+  await go('ask');await go('attach-branch')
+  await phone.locator('.fork-panel').filter({hasText:'等待已有分支'}).waitFor()
+  await uncommitted.bringToFront()
+  await uncommitted.reload()
+  await room.locator('.branch-sheet').waitFor()
+  await phone.locator('.fork-panel').waitFor({state:'detached'})
+  await sw.evaluate(()=>self.suspendFixture())
+  const before=ctx.pages().length
+  await room.locator('.branch-sheet [data-act=branch-home]').click()
+  await narrow.waitForFunction(()=>document.visibilityState==='visible')
+  assert.equal(uncommitted.url(),localUrl)
+  assert.equal(await room.locator('.branch-sheet').count(),1)
+  assert.equal(narrow.url(),url+'book')
+  assert.equal(await phone.locator('.folio-page').getAttribute('data-page'),current)
+  assert.equal(ctx.pages().length,before)
+  assert.deepEqual(await rows(),savedRows)
+  assert.deepEqual(errors,[])
+  console.log('Worker suspension: temporary branch focused its separate parent tab without navigating, duplicating or saving the unsent branch OK')
+  // The first committed message can reach the server long after the worker
+  // lost all volatile state. Verify the reply reaches the correct open book.
+  await uncommitted.bringToFront()
+  await room.locator('.branch-sheet [data-act=continue-note]').click()
+  const childDraft=uncommitted.locator('form:popover-open .ProseMirror')
+  await childDraft.fill('长时间阅读后的新问题')
+  await sw.evaluate(()=>self.suspendFixture())
+  assert.deepEqual(await rows(),savedRows)
+  await uncommitted.locator('form:popover-open button[type=submit]').click()
+  await uncommitted.waitForURL(url+'restored')
+  await room.locator('.branch-sheet .note-state').filter({hasText:'独立聊天'}).waitFor()
+  await phone.locator('.track>[data-notes="3"]').waitFor({state:'attached'})
+  await sw.evaluate(()=>self.suspendFixture())
+  await room.locator('.branch-sheet [data-act=branch-home]').click()
+  await phone.locator('.sheet .note-question').filter({hasText:'长时间阅读后的新问题'}).waitFor()
+  const endRows=await rows()
+  assert.equal(endRows.length,3)
+  const restored=endRows.find(n=>n.child==='mock-restored')
+  assert.equal(restored.item.exchanges.length,1)
+  assert.equal(restored.item.exchanges[0].complete,true)
+  assert.equal(restored.item.exchanges[0].question,'长时间阅读后的新问题')
+  assert(!JSON.stringify(endRows).includes('local-chatgpt'))
+  assert.equal(ctx.pages().length,before)
+  assert.equal(await phone.locator('.folio-page').getAttribute('data-page'),current)
+  assert.equal(await phone.locator('.stage > .phone > .track > .thumb').count(),count)
+  assert.deepEqual(errors,[])
+  console.log('First send after worker suspension: durable branch URL and reply captured, corresponding book updated in place, same anchor and original page count OK')
 }finally{
   if(ctx)await ctx.close()
   if(dirname(temp)===process.cwd()&&temp.startsWith(resolve('branch-routes-')))await rm(temp,{recursive:true,force:true,maxRetries:3})

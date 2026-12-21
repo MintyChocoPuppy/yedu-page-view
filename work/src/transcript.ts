@@ -20,7 +20,7 @@ export class Transcript{
   active=false
   savingFailed=false
   origin?:Turn
-  constructor(readonly note:Note,private update:()=>void){}
+  constructor(readonly note:Note,private update:()=>void,private parent:()=>number|undefined){}
   blocks=(pair:Exchange)=>this.mounted.get(pair)||[]
   arm(text:string){
     if(!clean(text))return
@@ -36,7 +36,7 @@ export class Transcript{
     clearTimeout(this.timer);this.timer=0
     if(this.saving||!this.dirty||draftPath(this.note.branch!.path))return
     this.dirty=false;this.saving=true
-    void request('saveReply',{id:this.note.id,exchanges:this.note.exchanges}).then(result=>{
+    void request('saveReply',{id:this.note.id,exchanges:this.note.exchanges,parentTab:this.parent()}).then(result=>{
       this.saving=false
       if(result.ok){this.failures=0;this.savingFailed=false;this.note.branch!.updated=result.updated}
       else{

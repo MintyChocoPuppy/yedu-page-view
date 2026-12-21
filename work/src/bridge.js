@@ -109,7 +109,9 @@ async function contextOf(row,client,t){
     preview=preview||response?.preview
   }
   if(t)trips.delete(t.id)
-  return {ok:true,view:'room',item:row.item,preview,show:t?.show||'read',target:t?.target}
+  // The extension's worker can go to sleep while reading. The isolated
+  // content script retains just the original tab id for the next activation.
+  return {ok:true,view:'room',item:row.item,preview,show:t?.show||'read',target:t?.target,parentTab:parent}
 }
 async function badge(tab,text,title){
   try{await chrome.action.setBadgeText({tabId:tab,text});await chrome.action.setTitle({tabId:tab,title})}catch{}
@@ -223,7 +225,7 @@ async function dispatchBranch(m,sender){
       if(existing.book!==parent||existing.id!==n.id)throw Error('already linked')
       return {ok:true,updated:existing.item.branch.updated}
     }
-    const source={book:parent,tab:openTabs.get(parent)??saved?.parentTab??c.tab}
+    const source={book:parent,tab:openTabs.get(parent)??saved?.parentTab??(Number.isSafeInteger(m.parentTab)?m.parentTab:c.tab)}
     const row=await attachRow({id:n.id,item:saved?.item||n,parent:source},c,b.root)
     provisional.delete(c.tab);openTabs.delete(prior)
     openTabs.set(c.book,c.tab)
@@ -234,7 +236,8 @@ async function dispatchBranch(m,sender){
     const row=await saveReply(c,m)
     openTabs.set(c.book,c.tab)
     const link=connectionFor(row)
-    if(link.parent!==c.tab)void sendTab(link.parent,link.origin,'updated',{item:row.item})
+    const parent=openTabs.get(row.book)??(Number.isSafeInteger(m.parentTab)?m.parentTab:link.parent)
+    if(parent!==c.tab)void sendTab(parent,link.origin,'updated',{item:row.item})
     return {ok:true,updated:row.item.branch.updated}
   }
   if(m.op==='reopen'){
@@ -245,7 +248,7 @@ async function dispatchBranch(m,sender){
     const show=['ask','full','read'].includes(m.show)?m.show:'read'
     openTabs.set(c.book,c.tab)
     const target=show==='full'&&Number.isSafeInteger(m.target?.round)&&Number.isSafeInteger(m.target?.widget)?m.target:undefined
-    if(link.child!==c.tab&&await focusLinked(link.child,link.path,'activate',{id:m.id,show,preview:m.preview,target}))return {ok:true}
+    if(link.child!==c.tab&&await focusLinked(link.child,link.path,'activate',{id:m.id,show,preview:m.preview,target,parentTab:c.tab}))return {ok:true}
     return openKnown(c,row.item,link.path,show,m.preview,!!m.here,target)
   }
   if(m.op==='return'){
@@ -256,7 +259,15 @@ async function dispatchBranch(m,sender){
     }
     if(!row?.item?.branch||!row.book||row.child!==c.book||row.id!==m.id||row.book===c.book||bookAt(row.item.branch.origin)!==row.book)throw Error('home')
     const link=connectionFor(row)
-    if(link.parent!==c.tab&&await focusLinked(link.parent,link.origin,'home',{id:m.id,main:!!m.main,anchor:draft?row.item.anchor:undefined}))return {ok:true}
+    // A tab id is only a hint. The exact original route and the extension's
+    // receiving script must acknowledge the request before changing focus.
+    for(const parent of new Set([openTabs.get(row.book),m.parentTab,link.parent])){
+      if(!Number.isSafeInteger(parent)||parent===c.tab)continue
+      if(await focusLinked(parent,link.origin,'home',{id:m.id,main:!!m.main,anchor:draft?row.item.anchor:undefined})){
+        openTabs.set(row.book,parent)
+        return {ok:true}
+      }
+    }
     return openKnown(c,row.item,link.origin,m.main?'main':'home',undefined,!!m.here)
   }
   if(m.op==='permission')return {ok:true,auto:await chrome.permissions.contains({origins:[origin+'/*']})}

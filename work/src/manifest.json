@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "页读 · 对话翻页",
   "description": "把 ChatGPT 对话按章节分页。每张追问便条使用独立的原生分支，支持书页上提问、互动和分支分页阅读。",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "minimum_chrome_version": "114",
   "action": {"default_title": "打开或关闭页读"},
   "background": {"service_worker":"worker.js"},

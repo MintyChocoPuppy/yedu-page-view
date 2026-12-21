@@ -9,7 +9,7 @@ import {LeafReader} from './leaf'
 import {Transcript} from './transcript'
 import {draftPath,type Note,type Destination} from './notes'
 
-export function openRoom(data:{item:Note;preview?:Paper;show:string;target?:Destination},
+export function openRoom(data:{item:Note;preview?:Paper;show:string;target?:Destination;parentTab?:number},
   launch:(transfer:{host:HTMLElement;signal:AbortSignal;previous?:HTMLElement;dispose:()=>void})=>Promise<void>){
   const n=data.item,ref=n.branch!
   let path=location.pathname
@@ -44,7 +44,8 @@ export function openRoom(data:{item:Note;preview?:Paper;show:string;target?:Dest
   stage.append(phone,panel,notice)
   shadow.append(el('style','',css),stage,bench);document.body.append(host)
   const life=new AbortController(),signal=life.signal
-  const history=new Transcript(n,()=>{if(!signal.aborted)updateStatus()})
+  let parentTab=data.parentTab
+  const history=new Transcript(n,()=>{if(!signal.aborted)updateStatus()},()=>parentTab)
   const layer=new NativeLayer(shadow,stage,()=>resume())
   const writer=new Composer(layer,(_,text)=>{history.arm(text);schedule()},true)
   const live=new Map<string,Block>()
@@ -186,7 +187,7 @@ export function openRoom(data:{item:Note;preview?:Paper;show:string;target?:Dest
     const editor=composer()
     const unsent=draftPath(path)&&!!(editor instanceof HTMLTextAreaElement?editor.value:editor?.textContent)?.trim()
     const link=!unsent&&!history.active&&!history.waiting&&history.origin?navLink(ref.origin,history.origin):undefined
-    const r=await request('return',{id:n.id,main,here:!!link,temp:draftPath(path)?draftMetadata():undefined})
+    const r=await request('return',{id:n.id,main,here:!!link,parentTab,temp:draftPath(path)?draftMetadata():undefined})
     returning=false
     if(signal.aborted||location.pathname!==path)return
     if(r.here&&link?.isConnected&&link.pathname===ref.origin&&link.origin===location.origin){
@@ -216,7 +217,7 @@ export function openRoom(data:{item:Note;preview?:Paper;show:string;target?:Dest
       return
     }
     promoting=true
-    const result=await request('promote',{item:draftMetadata()})
+    const result=await request('promote',{item:draftMetadata(),parentTab})
     promoting=false
     if(signal.aborted||location.pathname!==next)return
     if(!result?.ok){
@@ -319,6 +320,7 @@ export function openRoom(data:{item:Note;preview?:Paper;show:string;target?:Dest
   },{capture:true,signal})
   listen(signal,m=>{
     if(m.op!=='activate'||m.id!==n.id||location.pathname!==path)return {ok:false}
+    if(Number.isSafeInteger(m.parentTab))parentTab=m.parentTab
     activate(m.show,m.preview,m.target);return {ok:true}
   })
   replies.addEventListener('scroll',()=>{follow=replies.scrollHeight-replies.scrollTop-replies.clientHeight<45})
