@@ -1,0 +1,483 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>从单位圆到正弦波 · 离线演示</title>
+<style>
+html,body {margin:0;background:#212121;color:#f4f4f4;color-scheme:dark}
+body {font:16px/1.72 system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+#demo-shell,#demo-shell *,.demo-card,.demo-card *,.demo-quiz,.demo-quiz * {box-sizing:border-box}
+#demo-shell {display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:100vh;height:100dvh}
+:where(#demo-shell) :is(button,input,textarea),.demo-card button,.demo-quiz button {font:inherit;color:inherit}
+:where(#demo-shell) button,.demo-card button,.demo-quiz button {border:0;cursor:pointer}
+#demo-shell button:focus-visible,.demo-card :focus-visible,.demo-quiz :focus-visible {outline:2px solid #7ce4d2;outline-offset:2px}
+.demo-header {display:flex;align-items:center;gap:9px;padding:calc(12px + env(safe-area-inset-top)) 155px 10px 16px;min-height:54px;white-space:nowrap}
+.demo-header b {font-size:17px;letter-spacing:-.6px}
+.demo-header span {font-size:12px;color:#b7b7b7}
+#demo-thread {min-width:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-color:#515151 transparent}
+#demo-conversation {max-width:776px;margin:auto;padding:14px 20px 38px;overflow-wrap:anywhere}
+.demo-user {margin:26px 0 28px auto;width:fit-content;max-width:86%;padding:11px 17px;border-radius:21px;background:#303030;white-space:pre-wrap}
+.demo-user:first-child {margin-top:0}
+.demo-response {display:flow-root}
+.demo-response h1,.demo-response h2 {font-weight:650;letter-spacing:.01em;line-height:1.45;margin:1.35em 0 .55em}
+.demo-response h1 {margin-top:0;font-size:1.36em}
+.demo-response h2 {font-size:1.14em}
+.demo-response p {margin:0 0 1em}
+.demo-response strong {font-weight:650}
+.demo-response[data-is-streaming=true] [data-dil-response] > :last-child:after {content:"";display:inline-block;background:currentColor;width:.55em;height:.55em;border-radius:50%;vertical-align:middle;margin-left:5px}
+.demo-card,.demo-quiz [data-q] {border:1px solid #454545;border-radius:18px;background:#272727;padding:16px;margin:18px 0;color:#f4f4f4;min-width:0}
+.demo-card {max-width:540px}
+.demo-card-title,.demo-range-row,.demo-quiz-footer {display:flex;align-items:center;justify-content:space-between;gap:8px}
+.demo-card-title {font-size:16px;line-height:1.4;font-weight:650}
+.demo-card output {font-variant-numeric:tabular-nums;color:#73e6ca;white-space:nowrap}
+.demo-segments {display:grid;grid-template-columns:repeat(3,1fr);padding:3px;border-radius:12px;background:#191919;margin-top:13px}
+.demo-card .demo-segments button {padding:7px 0;border-radius:9px;color:#bebebe;background:transparent;font-size:14px}
+.demo-card .demo-segments [aria-pressed=true] {color:white;background:#454545;box-shadow:0 1px 4px #0004}
+.demo-card svg {display:block;width:100%;max-width:372px;margin:7px auto 0;overflow:visible;user-select:none}
+.demo-range-row {font-size:14px;color:#d2d2d2}
+.demo-card input[type=range] {display:block;cursor:pointer;accent-color:#65d9c0;height:34px;width:100%;margin:0;touch-action:pan-y}
+.demo-card .demo-note,.demo-quiz .demo-note {font-size:14px;color:#c4c4c4;line-height:1.6;margin:8px 0 0}
+.demo-steps {display:flex;justify-content:space-between;margin:0 -8px}
+.demo-card .demo-steps button {background:transparent;color:#b4b4b4;font-size:14px;padding:5px 6px;min-width:32px;border-radius:8px}
+.demo-card .demo-steps [aria-pressed=true] {background:#183e34;color:#89e9d2}
+.demo-key {display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:16px 0 22px}
+.demo-key > div {border-left:2px solid #ffc67c;padding-left:12px}
+.demo-key > div + div {border-color:#70dfc6}
+.demo-key small {display:block;color:#b6b6b6;font-size:13px}
+.demo-key b {font-size:17px;line-height:1.6}
+.demo-table {width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:15px;margin:8px 0 22px;text-align:left}
+.demo-table td,.demo-table th {padding:9px 4px;border-bottom:1px solid #434343}
+.demo-table th {font-weight:600}
+.demo-table td:nth-child(2) {color:#75dfc8}
+.demo-quiz [data-q] {max-width:560px}
+.demo-qtitle {display:block;line-height:1.55;font-size:16px;margin:0 0 12px}
+.demo-qtitle small {display:block;font-size:13px;margin-bottom:6px;color:#b6b6b6;font-weight:400;letter-spacing:.04em}
+.demo-quiz [role=radiogroup] {display:grid;gap:7px}
+.demo-quiz button[role=radio] {display:flex;align-items:center;gap:10px;border:1px solid #484848;width:100%;text-align:left;padding:9px 12px;border-radius:12px;background:#303030;font-size:15px;line-height:1.5}
+.demo-quiz button[role=radio] span {display:grid;place-items:center;border:1px solid #666;color:#cecece;border-radius:50%;flex:0 0 24px;height:24px;font-size:13px}
+.demo-quiz button[role=radio][aria-checked=true] {background:#3a2b27;border-color:#b77b63}
+.demo-quiz button[role=radio][data-correct=true] {background:#1e3832;border-color:#519c89}
+.demo-quiz button[role=radio][data-correct=true] span {color:#8decd5;border-color:#519c89}
+.demo-quiz .demo-note[data-state=correct] {color:#8decd5}
+.demo-quiz .demo-note[data-state=wrong] {color:#ffbf9e}
+.demo-quiz-footer {max-width:560px;margin:12px 0 20px;font-size:14px;flex-wrap:wrap;color:#ddd}
+.demo-quiz .demo-quiz-footer button {border-radius:24px;padding:7px 16px;background:#393939}
+.demo-footer {padding:9px 14px calc(8px + env(safe-area-inset-bottom))}
+#demo-form {display:flex;max-width:766px;margin:auto;gap:10px;align-items:end;border-radius:26px;background:#303030;padding:9px 10px 9px 18px}
+#demo-form textarea {width:100%;border:0;outline:none;background:transparent;resize:none;padding:6px 0;line-height:1.5;font-size:16px}
+#demo-form textarea::placeholder {color:#aaa}
+#demo-form button {width:36px;height:36px;flex:0 0 36px;border-radius:50%;display:grid;place-items:center;background:#f5f5f5;color:#191919}
+#demo-form button:disabled {opacity:.45;cursor:default}
+.demo-disclaimer {text-align:center;font-size:12px;color:#b8b8b8;margin:6px auto 0}
+@media(max-width:380px){#demo-conversation{padding-inline:12px}.demo-card,.demo-quiz [data-q]{padding:12px}.demo-header{gap:6px;padding-left:12px}.demo-header b{font-size:15px}.demo-header span{font-size:11px}}
+#demo-branch{padding:16px;margin:16px 0;background:#232329;color:#f2f2f5;border-radius:18px}
+#demo-branch [data-d-has-border]{display:flex;flex-direction:column;align-items:center;gap:3px;padding:9px;border:1px solid #54535d;border-radius:10px}
+#demo-branch [data-d-component=grid]{display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:15px}
+#demo-branch [data-d-component=row]{display:flex;justify-content:center;padding:5px 0}
+#demo-branch svg{display:block}
+</style>
+</head>
+<body>
+<div id="demo-shell">
+  <header class="demo-header"><b>页读</b><span>离线演示 · 不创建原生分支</span></header>
+  <main class="thread-scroll-container" id="demo-thread" aria-label="本地模拟对话">
+    <div id="demo-conversation">
+      <article class="demo-user" data-message-id="demo-u-1" data-message-author-role="user">我学过直角三角形里的正弦。为什么把正弦画出来，会变成一条波浪线？能让我动手试一下，最后再出几道题吗？</article>
+      <article class="demo-response" data-message-id="demo-a-1" data-message-author-role="assistant">
+        <div data-response-body>
+          <div data-dil-response>
+            <h1 data-d-component="title">从单位圆到正弦波</h1>
+            <p data-d-component="text">想象一盏小灯装在摩天轮的边缘。你站在远处，只记录灯比轮心高多少。小灯转一圈，你的笔尖就会上升、下降，再回到原来的高度。</p>
+            <p data-d-component="text">如果横向记录转过的角度，纵向记录小灯相对于轮心的高度，画出来的就是一条正弦曲线。<strong>圆上的运动，怎么变成纸上的波？关键在于只取一个方向的坐标。</strong></p>
+
+            <h2 data-d-component="title">一、先把直角三角形放进圆里</h2>
+            <p data-d-component="text">在坐标纸上画一个半径为 1 的圆，圆心放在原点。这就是单位圆。从圆心向右画一条半径，让它逆时针转过角度 θ，端点记为 P。</p>
+            <p data-d-component="text">角度小于 90°、大于 0° 时，从 P 向横轴作垂线，就得到一个熟悉的直角三角形。斜边恰好是半径，长度等于 1。于是，正弦等于对边长度除以 1，也就等于 P 的高度。</p>
+            <div data-d-component="grid" class="demo-key">
+              <div><small>水平位置</small><b>x = cos θ</b></div>
+              <div><small>竖直高度</small><b>y = sin θ</b></div>
+            </div>
+            <p data-d-component="text">现在把这个想法推广到整个圆。P 在横轴上方时，纵坐标为正，在下方时，纵坐标为负。这样一来，转到 180° 以后，也能继续定义正弦。</p>
+
+            <section data-d-component="card" id="demo-diagram" class="demo-card" aria-label="单位圆与正弦波互动图">
+              <div class="demo-card-title">从圆上取高度 <output id="demo-height" for="demo-angle"></output></div>
+              <div class="demo-segments" data-d-component="segmented-control" role="group" aria-label="图形视图">
+                <button type="button" data-mode="circle" aria-pressed="false">单位圆</button>
+                <button type="button" data-mode="wave" aria-pressed="false">正弦波</button>
+                <button type="button" data-mode="sync" aria-pressed="true">联动</button>
+              </div>
+              <svg id="demo-trace" viewBox="0 0 320 208" role="img" aria-label="单位圆上的点与波形等高"></svg>
+              <div class="demo-range-row"><label for="demo-angle">转过的角度 θ</label><output id="demo-degrees" for="demo-angle"></output></div>
+              <input type="range" id="demo-angle" min="0" max="360" step="15" value="60" aria-label="转过的角度，单位为度">
+              <p class="demo-note" id="demo-trace-note">拖动滑杆。金色半径在转，绿色虚线两端始终一样高。</p>
+            </section>
+
+            <h2 data-d-component="title">1. 把一整圈摊开</h2>
+            <p data-d-component="text">切到「联动」，先把角度拖回 0°。左边的 P 落在圆的最右端，右边的笔尖位于波形起点。它们都恰好在横轴上。</p>
+            <p data-d-component="text">慢慢往右拖。左边的点沿圆周转，右边的笔尖却一直向右走。对每一个角度，两点的纵坐标相同，所以一根水平虚线就能把它们连起来。</p>
+            <p data-d-component="text"><strong>两个图的横轴各有含义。</strong>左图的横轴表示点在圆上的水平位置，取值从 −1 到 1。右图的横轴表示累计转过的角度，可以从 0° 一直增加到 360°，甚至继续增加。</p>
+            <table class="demo-table" data-d-component="table" aria-label="一圈中的五个关键角度">
+              <thead><tr><th>角度 θ</th><th>sin θ</th><th>圆上的位置</th></tr></thead>
+              <tbody>
+                <tr><td>0°</td><td>0</td><td>最右端，开始上升</td></tr>
+                <tr><td>90°</td><td>1</td><td>顶端，抵达波峰</td></tr>
+                <tr><td>180°</td><td>0</td><td>最左端，向下过零</td></tr>
+                <tr><td>270°</td><td>−1</td><td>底端，抵达波谷</td></tr>
+                <tr><td>360°</td><td>0</td><td>回到起点</td></tr>
+              </tbody>
+            </table>
+            <p data-d-component="text">这五个点很适合用来起草图形。连线时，想一想小灯的运动。它经过圆的最高点时主要在横向移动，高度变化很慢。它经过最左端时主要在竖直方向移动，高度变化最快。</p>
+            <p data-d-component="text">因此波峰和波谷附近比较平缓，穿过横轴时比较陡。即使每次都转过同样的角度，竖直方向走过的距离也不一样。</p>
+
+            <h2 data-d-component="title">2. 同样高，下一步却不同</h2>
+            <p data-d-component="text">回到单位圆，把角度先调到 30°，再调到 150°。两次读数都是 0.5。它们在圆上一个偏右，一个偏左，关于竖轴对称。</p>
+            <p data-d-component="text">从这两个位置再各自往前走 15°，就能发现区别。从 30° 走到 45°，高度增至约 0.707。从 150° 走到 165°，高度降至约 0.259。</p>
+            <div id="demo-branch" data-d-component="box" data-d-direction="col" aria-label="转过相同角度后的两条路径">
+              <div data-d-component="box" data-d-has-border data-d-align="center">起点同样高，都为 0.5</div>
+              <div data-d-component="row" data-d-justify="center"><svg data-d-component="icon" width="16" height="16" viewBox="0 0 16 16"><path d="M8 2v12M3 9l5 5 5-5" stroke="currentColor" fill="none" stroke-width="1.5"/></svg></div>
+              <div data-d-component="box" data-d-has-border data-d-align="center">各自逆时针再转 15°</div>
+              <svg data-d-component="svg" width="100%" viewBox="0 0 320 28"><path d="M160 0v12H78v16m82-16h82v16" stroke="#9997a8" stroke-width="1.4" fill="none"/></svg>
+              <div data-d-component="grid">
+                <div data-d-component="grid-item"><div data-d-component="box" data-d-align="center" data-d-has-border>
+                  <strong style="color:rgb(128, 224, 188)">30° → 45°</strong><span>升至 0.707 左右</span>
+                </div></div>
+                <div data-d-component="grid-item"><div data-d-component="box" data-d-align="center" data-d-has-border>
+                  <strong style="color:rgb(249, 189, 126)">150° → 165°</strong><span>降至 0.259 左右</span>
+                </div></div>
+              </div>
+            </div>
+            <p data-d-component="text">这也是理解周期的一个好办法。0° 和 180° 时高度都是 0，可一个刚要上升，一个刚要下降。只有走完 360°，才第一次回到相同的位置，并且沿相同的方向继续运动。</p>
+
+            <h2 data-d-component="title">二、同样的横轴，能装下几圈？</h2>
+            <p data-d-component="text">让半径转得更快一点。当横轴走到 θ 时，圆上的半径已经转过 nθ。把这时的高度写出来，就得到了 y = sin(nθ)。</p>
+            <p data-d-component="text">先猜一下，如果 n 从 1 变成 3，波峰会变高，还是波峰之间的距离会变短？试着拖动下面的滑杆。</p>
+            <section data-d-component="card" id="demo-harmonic" class="demo-card" aria-label="五档频率实验">
+              <div class="demo-card-title"><span id="demo-formula">y = sin θ</span><output for="demo-frequency" id="demo-period">周期 360°</output></div>
+              <svg id="demo-waves" viewBox="0 0 320 190" role="img" aria-label="不同频率的正弦曲线"></svg>
+              <div class="demo-range-row"><label for="demo-frequency">转速倍数 n</label><output for="demo-frequency" id="demo-multiplier">1 倍</output></div>
+              <input type="range" id="demo-frequency" min="1" max="5" step="1" value="1">
+              <div class="demo-steps" role="group" aria-label="选择转速倍数">
+                <button type="button" data-step="1" aria-pressed="true">1×</button>
+                <button type="button" data-step="2" aria-pressed="false">2×</button>
+                <button type="button" data-step="3" aria-pressed="false">3×</button>
+                <button type="button" data-step="4" aria-pressed="false">4×</button>
+                <button type="button" data-step="5" aria-pressed="false">5×</button>
+              </div>
+              <p class="demo-note" id="demo-wave-note" aria-live="polite"></p>
+            </section>
+            <p data-d-component="text">选到 3 倍时，横轴从 0° 走到 120°，圆上的点就转完了 360°。所以每隔 120°，整段图形就重复一次。横轴总长保持 360°，恰好能排下三段。</p>
+            <div data-d-component="grid" class="demo-key">
+              <div><small>每一圈的横向长度</small><b>周期 = 360° / n</b></div>
+              <div><small>到中线的最大距离</small><b>振幅 = 1</b></div>
+            </div>
+            <p data-d-component="text">无论转得多快，圆的半径都保持为 1，点的最高位置也始终是 1。转得更快会让波峰挤得更近，却不会让波峰更高。</p>
+
+            <h2 data-d-component="title">1. 换回摩天轮，读懂一条曲线</h2>
+            <p data-d-component="text">设摩天轮的半径是 10 米，轮心离地 12 米。我们规定从轮心正右侧出发，逆时针转动。把半径和轮心的高度都放回去，小灯离地的高度就变成了 <strong>h = 12 + 10 sin θ</strong>。</p>
+            <p data-d-component="text">在顶端，灯比轮心高 10 米，总高度为 22 米。在底端，灯比轮心低 10 米，离地还有 2 米。整条曲线围绕 12 米这条中线上下摆动。</p>
+            <p data-d-component="text">如果每圈恰好用时 60 秒，匀速转动 15 秒就到了最高点。第 30 秒回到与轮心等高的位置，第 45 秒到达最低点，第 60 秒回到出发点。</p>
+            <p data-d-component="text">以后看到一条正弦波，可以先找中线，再看峰顶离中线有多远，最后量两个相邻波峰的间距。这三个读数分别告诉你运动围绕哪里、摆幅多大、多久重复一次。</p>
+
+            <h2 data-d-component="title">三、用六道题检验一下</h2>
+            <p data-d-component="text">每道题只有一个正确选项。选完会立即显示解释，可以修改答案，也可以在最后重新做一遍。</p>
+            <section id="demo-quiz" class="demo-quiz" data-client-defined-widget="learning_block" aria-label="正弦波六道练习">
+              <div class="demo-quiz-footer">
+                <output id="demo-score" aria-live="polite">已答 0 / 6 · 答对 0 题</output>
+                <button type="button" id="demo-retry">全部重做</button>
+              </div>
+            </section>
+            <p data-d-component="text">最后，试着用一句话向别人解释正弦波。只要记住<strong>横向记录转过的角度，竖向记录圆上那一点的高度</strong>，就能从一个圆重新画出这条曲线。</p>
+          </div>
+        </div>
+      </article>
+    </div>
+  </main>
+  <footer class="demo-footer">
+    <form id="demo-form">
+      <textarea id="prompt-textarea" rows="1" aria-label="模拟提问" placeholder="继续提问，体验逐步生成"></textarea>
+      <button type="submit" data-testid="send-button" aria-label="发送消息" disabled>
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>
+      </button>
+    </form>
+    <div class="demo-disclaimer">本地模拟 · 输入不会发送给 ChatGPT，回复为固定示例</div>
+  </footer>
+</div>
+<script>
+(() => {
+  "use strict";
+  const byId = id => document.getElementById(id);
+  const mint = "#70dfc6", gold = "#ffc67c", muted = "#adadad";
+  const line = (x1,y1,x2,y2,c="#505050",w=1,d="") =>
+    '<line x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'" stroke="'+c+'" stroke-width="'+w+'" stroke-dasharray="'+d+'"/>';
+  const label = (x,y,t,c=muted,anchor="middle") =>
+    '<text x="'+x+'" y="'+y+'" font-size="12" fill="'+c+'" text-anchor="'+anchor+'">'+t+'</text>';
+  const dot = (x,y,c=mint) => '<circle cx="'+x+'" cy="'+y+'" r="4.6" fill="'+c+'" stroke="#272727" stroke-width="1.6"/>';
+  const rad = deg => Math.PI * deg / 180;
+  function wave(x,y,width,r,n,stop,color,weight=2.5,dash="") {
+    const count = Math.ceil(stop*n);
+    let path = "M"+x+" "+y;
+    for (let i=1;i<=count;i++) {
+      const a=stop*i/count;
+      path+=" L"+(x+a/360*width).toFixed(2)+" "+(y-r*Math.sin(rad(a*n))).toFixed(2);
+    }
+    return '<path d="'+path+'" fill="none" stroke="'+color+'" stroke-width="'+weight+'" stroke-dasharray="'+dash+'" stroke-linejoin="round" stroke-linecap="round"/>';
+  }
+  function axes(x,y,width,r,compact=false) {
+    let s=line(x,y-r,x+width,y-r,"#454545",1,"3 4")+line(x,y+r,x+width,y+r,"#454545",1,"3 4");
+    for(let i=0;i<5;i++) {
+      const pos=x+width*i/4;
+      s+=line(pos,y-r-6,pos,y+r+6,i?"#3e3e3e":"#848484");
+      if(!compact || !(i%2)) s+=label(pos,y+r+22,i*90+"°");
+    }
+    s+=line(x,y,x+width,y,"#848484");
+    if(!compact) s+=label(x-8,y-r+4,"1",muted,"end")+label(x-8,y+r+4,"−1",muted,"end");
+    return s;
+  }
+  const diagram=byId("demo-diagram"), angle=byId("demo-angle");
+  let mode="sync";
+  function drawAngle() {
+    const deg=Number(angle.value), a=rad(deg), value=Math.sin(a);
+    const both=mode==="sync", cx=both?62:160, cy=96, r=both?49:72;
+    const px=cx+r*Math.cos(a), py=cy-r*value;
+    const x=both?138:29, width=299-x, wx=x+width*deg/360;
+    let s="";
+    if(mode!=="wave") {
+      s+=line(cx-r-10,cy,cx+r+10,cy,"#727272")+line(cx,cy-r-10,cx,cy+r+10,"#727272");
+      s+='<circle cx="'+cx+'" cy="'+cy+'" r="'+r+'" fill="none" stroke="#a7a7a7" stroke-width="1.3"/>';
+      if(deg>0 && deg<360) s+='<path d="M'+(cx+15)+' '+cy+' A15 15 0 '+(deg>180?1:0)+' 0 '+(cx+15*Math.cos(a))+' '+(cy-15*value)+'" fill="none" stroke="'+gold+'" stroke-width="1.6"/>';
+      s+=line(cx,cy,px,py,gold,2.5)+line(px,cy,px,py,mint,3);
+      s+=label(cx-6,cy+14,"O",muted,"end");
+      if(!both) s+=label(cx+r+17,cy+4,"x")+label(cx-8,cy-r-10,"y",muted,"end");
+    }
+    if(mode!=="circle") {
+      s+=axes(x,cy,width,r,both)+wave(x,cy,width,r,1,360,"#6a7775",1.6,"4 4");
+      s+=wave(x,cy,width,r,1,deg,mint)+line(wx,cy,wx,py,gold,1.5,"3 3");
+      if(both) s+=line(px,py,wx,py,mint,1.3,"3 4");
+      s+=dot(wx,py);
+    }
+    if(mode!=="wave") s+=dot(px,py)+label(px+9,py-7,"P",mint,"start");
+    byId("demo-trace").innerHTML=s;
+    const display=String(Math.round(value*1000)/1000).replace("-","−");
+    byId("demo-height").textContent="y = "+display;
+    byId("demo-degrees").textContent=deg+"°";
+    byId("demo-trace").setAttribute("aria-label","角度 "+deg+"°，纵坐标 "+display);
+    byId("demo-trace-note").textContent=({circle:"金色线是半径。绿色线段显示 P 离横轴有多远。",wave:"绿色曲线记录已经转过的部分，虚线表示接下来的轨迹。",sync:"拖动滑杆。金色半径在转，绿色虚线两端始终一样高。"})[mode];
+  }
+  diagram.querySelectorAll("[data-mode]").forEach(button=>button.addEventListener("click",()=>{
+    mode=button.dataset.mode;
+    diagram.querySelectorAll("[data-mode]").forEach(b=>b.setAttribute("aria-pressed",String(b===button)));
+    drawAngle();
+  }));
+  angle.addEventListener("input",drawAngle);
+  angle.addEventListener("change",drawAngle);
+  drawAngle();
+
+  const frequency=byId("demo-frequency");
+  const steps=byId("demo-harmonic").querySelectorAll("[data-step]");
+  function drawFrequency() {
+    const n=Number(frequency.value), t=360/n;
+    const x=29, y=88, width=270, r=56;
+    let s=axes(x,y,width,r);
+    if(n>1) s+=wave(x,y,width,r,1,360,"#989898",1.6,"4 4");
+    s+=wave(x,y,width,r,n,360,mint);
+    for(let i=0;i<n;i++) s+=dot(x+(i+.25)*width/n,y-r,gold);
+    byId("demo-waves").innerHTML=s;
+    byId("demo-waves").setAttribute("aria-label","一周内有 "+n+" 个波峰，周期 "+t+"°");
+    byId("demo-period").textContent="周期 "+t+"°";
+    byId("demo-formula").textContent="y = sin "+(n===1?"θ":"("+n+"θ)");
+    byId("demo-multiplier").textContent=n+" 倍";
+    byId("demo-wave-note").textContent="从 0° 到 360° 有 "+n+" 个波峰。"+(n===1?"试着调高转速，观察金色圆点的间距。":"灰色虚线是原来的一倍波形。");
+    steps.forEach(b=>b.setAttribute("aria-pressed",String(Number(b.dataset.step)===n)));
+  }
+  frequency.addEventListener("input",drawFrequency);
+  frequency.addEventListener("change",drawFrequency);
+  steps.forEach(b=>b.addEventListener("click",()=>{
+    frequency.value=b.dataset.step;
+    frequency.dispatchEvent(new Event("input",{bubbles:true}));
+  }));
+  drawFrequency();
+
+  const quiz=byId("demo-quiz"), result=byId("demo-score");
+  const questions=[
+    ["单位圆上的点转到 150° 时，纵坐标是多少？",["−1/2","1/2","√3 / 2","−√3 / 2"],"B","150° 与 30° 对应的点关于竖轴对称，纵坐标都是 1/2。"],
+    ["从 90° 逆时针转到 180°，点的高度怎样变化？",["从 0 升到 1","从 0 降到 −1","从 1 降到 0","一直保持为 1"],"C","这一段从圆的顶端走向最左端，点仍在横轴上方，最后落到横轴上。"],
+    ["在 0° 至 360° 之间，哪个角与 30° 的正弦相同？",["150°","210°","240°","330°"],"A","在高度为 1/2 的位置画一条水平线，它与单位圆相交于 30° 和 150° 两点。"],
+    ["曲线 y = sin(4θ) 的最小正周期是多少？",["360°","180°","120°","90°"],"D","θ 每增加 90°，4θ 就增加 360°，恰好转完一圈。"],
+    ["把 y = sin θ 改成 y = sin(5θ)，新曲线的振幅是多少？",["1/5","1","5","10"],"B","角度变为原来的五倍，半径依然为 1。曲线最高到 1，最低到 −1。"],
+    ["从 0° 出发，什么时候第一次回到高度为 0、并且将要继续上升的状态？",["90°","180°","360°","540°"],"C","180° 时也经过横轴，但接下来会下降。到 360° 时才重新向上过零。"]
+  ];
+  const selected=new Map();
+  function updateScore() {
+    let correct=0;
+    selected.forEach((v,i)=>{if(v===questions[i][2]) correct++});
+    result.textContent="已答 "+selected.size+" / "+questions.length+" · 答对 "+correct+" 题";
+  }
+  questions.forEach(([title,options,answer,why],i)=>{
+    const box=document.createElement("div");
+    box.dataset.dComponent="box";
+    box.dataset.q=String(i+1);
+    box.innerHTML='<strong class="demo-qtitle" id="demo-q'+(i+1)+'"><small>第 '+(i+1)+' 题 / 共 6 题</small>'+title+'</strong><div role="radiogroup" aria-labelledby="demo-q'+(i+1)+'"></div><p class="demo-note" data-feedback aria-live="polite" hidden></p>';
+    const group=box.querySelector("[role=radiogroup]"), feedback=box.querySelector("[data-feedback]");
+    const buttons=options.map((text,j)=>{
+      const button=document.createElement("button");
+      const key="ABCD"[j];
+      button.type="button";
+      button.dataset.option=key;
+      button.setAttribute("role","radio");
+      button.setAttribute("aria-checked","false");
+      button.tabIndex=j===0?0:-1;
+      button.innerHTML="<span>"+key+"</span>"+text;
+      button.addEventListener("click",()=>{
+        selected.set(i,key);
+        buttons.forEach(b=>{
+          b.setAttribute("aria-checked",String(b===button));
+          b.tabIndex=b===button?0:-1;
+          b.dataset.correct=String(b.dataset.option===answer);
+        });
+        feedback.hidden=false;
+        feedback.dataset.state=key===answer?"correct":"wrong";
+        feedback.textContent=(key===answer?"答对了。":"正确选项是 "+answer+"。")+why;
+        updateScore();
+      });
+      button.addEventListener("keydown",event=>{
+        const dir=({ArrowRight:1,ArrowDown:1,ArrowLeft:-1,ArrowUp:-1})[event.key];
+        if(!dir) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const next=buttons[(j+dir+buttons.length)%buttons.length];
+        next.focus();
+        next.click();
+      });
+      group.append(button);
+      return button;
+    });
+    quiz.insertBefore(box,result.parentNode);
+  });
+  byId("demo-retry").addEventListener("click",()=>{
+    selected.clear();
+    quiz.querySelectorAll("[role=radio]").forEach(b=>{
+      b.setAttribute("aria-checked","false");
+      b.tabIndex=b.dataset.option==="A"?0:-1;
+      delete b.dataset.correct;
+    });
+    quiz.querySelectorAll("[data-feedback]").forEach(p=>{
+      p.hidden=true;
+      p.textContent="";
+      delete p.dataset.state;
+    });
+    updateScore();
+  });
+
+  const continuation=[
+    ["title","本地模拟回复 · 读懂一段真实的波形"],
+    ["text","这是离线演示的固定示例。我们沿着刚才的摩天轮问题继续，试着从一条曲线反推出轮子的大小、速度和起始位置。"],
+    ["title","先从最高点和最低点入手"],
+    ["text","想象你在公园的长椅上，每隔几秒记录一次某个座舱离地的高度。座舱最低时离地 4 米，最高时离地 28 米。它从最低处升到最高处，一共上升了 24 米。"],
+    ["text","这 24 米是整个轮子的直径。从轮心到座舱只有一半，所以半径是 12 米。把最低高度加上半径，可以算出轮心离地 16 米。也可以取最大值与最小值的平均数，结果相同。"],
+    ["text","把高度为 16 米的水平线画在记录纸上，就得到了波形的中线。座舱高过它多少，曲线就高过中线多少。座舱低于它时，竖直偏移量为负，但离地距离仍是正数。"],
+    ["title","留心座舱经过中线的方向"],
+    ["text","假设你按下秒表的时候，座舱刚好经过中线，正在向上走。在第 20 秒，它第一次到达最高点。此后轮子继续匀速转动。你能猜到它下一次经过中线是什么时候吗？"],
+    ["text","从中线上升到最高点用了四分之一圈。再走同样长的时间，座舱会到达轮子另一侧的中线，第 40 秒时高度又是 16 米。这一次它正在向下运动。"],
+    ["text","继续观察，第 60 秒座舱到达最低点，第 80 秒回到起点。它重新经过中线，并且正在上升。现在完整的运动状态第一次重现，我们就知道一圈要 80 秒。"],
+    ["title","把时间换算成角度"],
+    ["text","一圈是 360°。每 80 秒转一圈，相当于每秒转 4.5°。假设计时已经过去 t 秒，那么从起点算起，轮子总共转过了 4.5t 度。"],
+    ["text","于是，座舱离地的高度可以写成 h(t) = 16 + 12 sin(4.5° × t)。数字 16 来自中线，12 来自半径，4.5 来自每秒转过的角度。这里 t 表示按秒计的数值，高度以米计。"],
+    ["text","拿几个熟悉的时刻检查一下。第 20 秒对应 90°，正弦等于 1，高度为 28 米。第 60 秒对应 270°，正弦等于 −1，高度为 4 米。两端都与最初的记录吻合。"],
+    ["title","如果晚一点才按下秒表"],
+    ["text","假设你改在座舱到达最高点的瞬间开始计时。同一架摩天轮继续转，尺寸和速度都没变，记录纸上的曲线却从波峰开始。要描述这一点，只需把起始角度 90° 加进去。"],
+    ["text","新的表达式是 h(t) = 16 + 12 sin(4.5° × t + 90°)。计时从新起点开始，此时 t 等于 0，座舱高度恰好为 28 米。20 秒后座舱将向下经过中线。"],
+    ["text","你可以把两张记录纸沿水平方向错开 20 秒叠在一起。两条曲线会重合。这个水平错位对应观察起点的变化，数学里常用相位来描述它。"],
+    ["title","留一个可以心算的问题"],
+    ["text","回到最初向上经过中线就按下秒表的情形。如果转速提高一倍，最低点和最高点都没有改变，第一次到达最高点要用多久？"],
+    ["text","答案是 10 秒。速度提高一倍，转完同样的四分之一圈只需原来一半的时间。曲线的波峰会靠得更近，中线仍在 16 米，振幅依旧是 12 米。"]
+  ];
+  const form=byId("demo-form"), input=byId("prompt-textarea"), send=form.querySelector("button");
+  const thread=byId("demo-thread"), conversation=byId("demo-conversation");
+  const sendIcon=send.innerHTML;
+  const sessionKey=crypto.randomUUID?.()||Date.now().toString(36);
+  let streaming=null, sequence=1;
+  function controls() {
+    send.disabled=!streaming&&!input.value.trim();
+    send.dataset.testid=streaming?"stop-button":"send-button";
+    send.setAttribute("aria-label",streaming?"停止生成":"发送消息");
+    send.innerHTML=streaming?'<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><rect x="3" y="3" width="12" height="12" rx="2" fill="currentColor"/></svg>':sendIcon;
+  }
+  function finish(stopped) {
+    if(!streaming) return;
+    clearTimeout(streaming.timer);
+    if(stopped) {
+      const p=document.createElement("p");
+      p.dataset.dComponent="text";
+      p.textContent="已停止本地模拟。";
+      streaming.body.append(p);
+    }
+    streaming.article.removeAttribute("data-is-streaming");
+    streaming=null;
+    controls();
+  }
+  function produce() {
+    const state=streaming;
+    if(!state) return;
+    const follow=thread.scrollHeight-thread.clientHeight-thread.scrollTop<80;
+    const [kind,text]=continuation[state.index];
+    if(!state.offset) {
+      state.element=document.createElement(kind==="title"?"h2":"p");
+      state.element.dataset.dComponent=kind;
+      state.body.append(state.element);
+    }
+    state.offset+=13;
+    state.element.textContent=text.slice(0,state.offset);
+    if(follow) thread.scrollTop=thread.scrollHeight;
+    if(state.offset>=text.length) {
+      state.index++;
+      state.offset=0;
+    }
+    if(state.index>=continuation.length) finish(false);
+    else state.timer=setTimeout(produce,80);
+  }
+  function submit() {
+    if(streaming) return finish(true);
+    const text=input.value.trim();
+    if(!text) return;
+    sequence++;
+    const user=document.createElement("article");
+    user.className="demo-user";
+    user.dataset.messageAuthorRole="user";
+    user.dataset.messageId="demo-u-"+sessionKey+'-'+sequence;
+    user.textContent=text;
+    const article=document.createElement("article");
+    article.className="demo-response";
+    article.dataset.messageAuthorRole="assistant";
+    article.dataset.messageId="demo-a-"+sessionKey+'-'+sequence;
+    article.dataset.isStreaming="true";
+    article.innerHTML="<div data-response-body><div data-dil-response></div></div>";
+    streaming={article,body:article.querySelector("[data-dil-response]"),index:0,offset:0,timer:0};
+    conversation.append(user,article);
+    input.value="";
+    input.style.height="";
+    input.dispatchEvent(new Event("input",{bubbles:true}));
+    controls();
+    thread.scrollTop=thread.scrollHeight;
+    produce();
+  }
+  input.addEventListener("input",()=>{
+    input.style.height="auto";
+    input.style.height=Math.min(input.scrollHeight,144)+"px";
+    send.disabled=!streaming&&!input.value.trim();
+  });
+  input.addEventListener("keydown",event=>{
+    if(event.key==="Enter"&&!event.shiftKey&&!event.isComposing&&event.keyCode!==229&&!streaming) {
+      event.preventDefault();
+      submit();
+    }
+  });
+  form.addEventListener("submit",event=>{
+    event.preventDefault();
+    submit();
+  });
+})();
+</script>
+<!--READER-->
+</body>
+</html>

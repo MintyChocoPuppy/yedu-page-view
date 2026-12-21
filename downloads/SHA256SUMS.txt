@@ -1,0 +1,4 @@
+c2bc3f37fb37e36734f27a728a68583d955affd8311f140f876328f633acafe0  Yedu-Chrome-0.6.2.zip
+261c12f6f0ea0b3a8bdc690b12396e78b977cbe3286be0694f870ee7a6ea60b1  Yedu-Offline-Demo-0.6.2.zip
+a8b8be982ecfeea86825a8b72e7ace1c8c20ed603c7a70fc9a53f20e0e869a75  Yedu-Safari-Userscript-0.6.1.zip
+9219cd3f649eb24f14bce4bf498f27b0e4261078869b1722cfe582751ad0e496  Yedu-Safari-WebExtension-0.6.1.zip

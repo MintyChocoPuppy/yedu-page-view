@@ -1,0 +1,11 @@
+node_modules/
+browsers/
+**/stage/
+outputs/
+test-profile-*/
+ios-check-*/
+*.log
+.env
+.env.*
+.DS_Store
+Thumbs.db
