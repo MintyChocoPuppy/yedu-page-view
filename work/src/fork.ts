@@ -25,7 +25,7 @@ export function listen(signal:AbortSignal,handler:(m:any)=>any){
 export const clean=(s:string)=>s.replace(/[\s\u200B-\u200D\uFEFF]+/gu,'').trim()
 // Compact checksums of visible text help identify a copied answer even if
 // the website has assigned entirely different message IDs to the new chat.
-function cue(value:string){
+export function cue(value:string){
   if(!value)return ''
   let hash=2166136261
   for(let i=0;i<value.length;i++)hash=Math.imul(hash^value.charCodeAt(i),16777619)

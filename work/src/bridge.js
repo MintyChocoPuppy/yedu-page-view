@@ -5,6 +5,7 @@ const origin='https://chatgpt.com'
 const trips=new Map()
 const openTabs=new Map()
 const ownBoot=new Set()
+const journeys=new Map()
 const childPattern=/^\/(?:g\/[^/?#]+\/)?c\/((?:local-chatgpt(?:%3a|:))?[a-z0-9_-]{1,180})\/?$/i
 const bookAt=path=>typeof path==='string'&&childPattern.exec(path)?.[1]||''
 const transient=book=>/^local-chatgpt(?:%3a|:)/i.test(book)
@@ -45,6 +46,68 @@ function readRow(key){
     q.onsuccess=()=>done(q.result)
   })
 }
+// Each place is owned by a book and, optionally, an existing note. A
+// branch tab may only address the note linked to its own current URL.
+async function accessPlace(c,m){
+  const {id,place:p}=m
+  if(transient(c.book)||id!==''&&!validId(id))throw Error('id')
+  const integer=n=>Number.isSafeInteger(n)&&n>=0
+  const mark=v=>typeof v==='string'&&/^[0-9a-z-]{0,32}$/.test(v)
+  if(p!==undefined&&(!p||!integer(p.page)||!integer(p.start)||!mark(p.key)||!mark(p.cue)||
+      p.offset!==undefined&&!integer(p.offset)))throw Error('position')
+  const db=await database()
+  return new Promise((resolve,reject)=>{
+    const tx=db.transaction(['notes','places'],p?'readwrite':'readonly')
+    const notes=tx.objectStore('notes'),places=tx.objectStore('places')
+    let read
+    const apply=book=>{
+      if(p)places.put({book,id,place:{page:p.page,key:p.key,start:p.start,cue:p.cue,offset:p.offset}})
+      else read=places.get([book,id])
+    }
+    const q=notes.index('by-branch').get(c.book)
+    q.onsuccess=()=>{
+      if(q.result){
+        if(q.result.id===id)apply(q.result.book)
+        else tx.abort()
+      }else if(!id)apply(c.book)
+      else {
+        const found=notes.getKey([c.book,id])
+        found.onsuccess=()=>found.result?apply(c.book):tx.abort()
+      }
+    }
+    tx.oncomplete=()=>resolve({ok:true,place:read?.result?.place})
+    tx.onabort=()=>reject(Error('no note'))
+  })
+}
+// MV3 can suspend the worker at any time. Keep only the route and view of
+// explicitly opened tabs. Never keep an editor, a draft or a widget action.
+async function views(op,tab,value){
+  const db=await database()
+  return new Promise((resolve,reject)=>{
+    const tx=db.transaction('views',op==='get'||op==='all'?'readonly':'readwrite')
+    const s=tx.objectStore('views')
+    const q=op==='get'?s.get(tab):op==='all'?s.getAll():op==='put'?s.put(value):op==='clear'?s.clear():s.delete(tab)
+    tx.oncomplete=()=>resolve(q.result)
+    tx.onabort=()=>reject(Error('view'))
+  })
+}
+async function viewFor(c){
+  const saved=await views('get',c.tab)
+  return saved?.path===c.path?saved.view:undefined
+}
+async function setView(c,view){
+  if(transient(c.book))throw Error('draft')
+  if(view){
+    if(view.note!==''&&!validId(view.note))throw Error('note')
+    await views('put',c.tab,{tab:c.tab,path:c.path,view:{note:view.note,full:!!view.full}})
+    openTabs.set(c.book,c.tab)
+  }else {
+    // Closing the reader disables auto-resume. Retain a tab hint until it
+    // closes so an explicit return can reattach even after worker sleep.
+    await views('put',c.tab,{tab:c.tab,path:c.path})
+  }
+  return {ok:true}
+}
 function attachRow(t,client,rootKey){
   if(transient(client.book)||transient(t.parent.book))throw Error('temporary path')
   return noteTransaction(true,(s,done,tx)=>{
@@ -82,8 +145,8 @@ function saveReply(client,m){
 function ticketFor(client){
   purgeTrips()
   const options=[...trips.values()].filter(t=>{
+    if(t.expected)return t.expected===client.path&&(t.candidate?t.candidate===client.tab:t.parent.window===client.window)
     if(t.parent.window!==client.window)return false
-    if(t.expected)return bookAt(t.expected)===client.book&&(!t.candidate||t.candidate===client.tab)
     if(t.parent.book===client.book||!t.ready)return false
     if(t.manual)return true
     if(t.parent.tab===client.tab)return true
@@ -111,20 +174,105 @@ async function contextOf(row,client,t){
   if(t)trips.delete(t.id)
   // The extension's worker can go to sleep while reading. The isolated
   // content script retains just the original tab id for the next activation.
-  return {ok:true,view:'room',item:row.item,preview,show:t?.show||'read',target:t?.target,parentTab:parent}
+  const stored=t||transient(client.book)?null:await viewFor(client)
+  return {ok:true,view:'room',item:row.item,preview,show:t?.show||(stored?.full&&stored.note===row.id?'full':'read'),target:t?.target,parentTab:parent}
 }
 async function badge(tab,text,title){
   try{await chrome.action.setBadgeText({tabId:tab,text});await chrome.action.setTitle({tabId:tab,title})}catch{}
 }
 const acknowledge=tab=>badge(tab,'','打开或关闭页读')
-async function focusLinked(tab,path,op,fields){
-  const ping=await sendTab(tab,path,'ping')
-  if(!ping?.ok)return false
-  const ok=await sendTab(tab,path,op,fields)
-  if(!ok?.ok)return false
+async function focusTab(tab){
   const result=await chrome.tabs.update(tab,{active:true})
   if(result?.windowId!=null)await chrome.windows.update(result.windowId,{focused:true}).catch(()=>{})
+}
+async function focusLinked(tab,path,op,fields){
+  try{
+    if(!(await sendTab(tab,path,'ping'))?.ok||!(await sendTab(tab,path,op,fields))?.ok)return false
+    await focusTab(tab)
+    return true
+  }catch{return false}
+}
+function atPath(tab,path){
+  try{
+    const u=new URL(tab.pendingUrl||tab.url)
+    return !tab.incognito&&u.origin===origin&&u.pathname===path
+  }catch{return false}
+}
+// The injection is locked to the verified top document. A delayed navigation
+// or concurrent toolbar click must never toggle an already mounted reader off.
+async function attachReader(id,path,reloadOnly=false){
+  const [frame]=await chrome.scripting.executeScript({target:{tabId:id},func:(route,reload)=>{
+    if(location.origin!=='https://chatgpt.com'||location.pathname!==route)return 'different'
+    if(document.getElementById('folio-root'))return 'mounted'
+    if(reload&&performance.getEntriesByType('navigation')[0]?.type!=='reload')return 'different'
+    globalThis.__folioAutoStart={path:route,until:Date.now()+5000}
+    return 'start'
+  },args:[path,reloadOnly]})
+  if(!frame||frame.result==='different')return false
+  if(frame.result==='start'){
+    await chrome.scripting.executeScript({target:{tabId:id,documentIds:[frame.documentId]},files:['reader.js']})
+    await acknowledge(id)
+  }
   return true
+}
+function travel(client,item,path,show,preview,here,target,hints,op,fields){
+  const running=journeys.get(path)
+  if(running)return running.then(r=>({...r,here:false}))
+  const task=visit(client,item,path,show,preview,here,target,hints,op,fields).finally(()=>journeys.delete(path))
+  journeys.set(path,task)
+  return task
+}
+async function visit(client,item,path,show,preview,here,target,hints,op,fields){
+  const id=item.id,key=bookAt(path)
+  const candidates=new Set(hints.filter(t=>Number.isSafeInteger(t)&&t!==client.tab))
+  const tryLive=async tab=>{
+    if(!await focusLinked(tab,path,op,fields))return false
+    openTabs.set(key,tab)
+    if(trips.get(id)?.expected===path)trips.delete(id)
+    return true
+  }
+  for(const tab of candidates)if(await tryLive(tab))return {ok:true,reused:true}
+  const [records,tabs]=await Promise.all([views('all'),chrome.tabs.query({})])
+  const prior=trips.get(id)
+  for(const row of records)if(row.path===path&&row.tab!==client.tab)candidates.add(row.tab)
+  for(const tab of tabs.filter(t=>t.id!==client.tab&&atPath(t,path)).sort((a,b)=>
+    Number(b.windowId===client.window)-Number(a.windowId===client.window)))candidates.add(tab.id)
+  if(prior?.expected===path&&prior.candidate!==client.tab&&prior.candidate)candidates.add(prior.candidate)
+  for(const tab of candidates){
+    const found=tabs.find(t=>t.id===tab)
+    if(!found||found.incognito)continue
+    const known=atPath(found,path)
+    if(!known&&(found.pendingUrl||found.url))continue
+    if(await tryLive(tab))return {ok:true,reused:true}
+    const saved=records.find(r=>r.tab===tab&&r.path===path)
+    if(!known&&!saved&&prior?.candidate!==tab)continue
+    const ticket={id,parent:client,expected:path,show,preview,target,candidate:tab,until:Date.now()+120000,
+      ready:true,anchor:transient(client.book)?item.anchor:undefined}
+    trips.set(id,ticket)
+    let attached=false
+    try{attached=await attachReader(tab,path)}catch{
+      if(!known){
+        if(saved?.waiting>Date.now()||prior?.candidate===tab&&prior.expected===path){
+          await showHint(tab)
+          return {ok:true,waiting:true}
+        }
+        if(trips.get(id)===ticket)trips.delete(id)
+        continue
+      }
+      await showHint(tab)
+      await focusTab(tab)
+      return {ok:true,reused:true,waiting:true}
+    }
+    if(!attached){
+      if(trips.get(id)===ticket)trips.delete(id)
+      continue
+    }
+    await focusTab(tab)
+    openTabs.set(key,tab)
+    if(trips.get(id)===ticket)await tryLive(tab)
+    return {ok:true,reused:true}
+  }
+  return openKnown(client,item,path,show,preview,here,target)
 }
 async function openKnown(client,item,path,show,preview,here=false,target){
   const id=item.id
@@ -138,6 +286,7 @@ async function openKnown(client,item,path,show,preview,here=false,target){
   try{
     const tab=await chrome.tabs.create({windowId:client.window,openerTabId:client.tab,url:origin+path,active:true})
     t.candidate=tab.id
+    await views('put',tab.id,{tab:tab.id,path,waiting:t.until}).catch(()=>{})
     void showHint(tab.id)
     return {ok:true,newTab:true}
   }catch{trips.delete(id);throw Error('tab')}
@@ -148,6 +297,8 @@ async function showHint(id){
 async function dispatchBranch(m,sender){
   const c=approved(sender,m.path)
   purgeTrips()
+  if(m.op==='place')return accessPlace(c,m)
+  if(m.op==='view')return setView(c,m.view)
   if(m.op==='context'){
     const ticket=ticketFor(c)
     const temp=provisional.get(c.tab)
@@ -170,7 +321,7 @@ async function dispatchBranch(m,sender){
     }
     if(ticket)return {ok:true,view:'candidate',id:ticket.id,proof:ticket.item.branch.proof,
       source:ticket.item.branch.source,origin:ticket.parent.book,manual:!!ticket.manual,same:ticket.parent.tab===c.tab}
-    return {ok:true,view:'home'}
+    return {ok:true,view:'home',resume:await viewFor(c)}
   }
   if(m.op==='prepare'){
     const n=m.item,b=n?.branch
@@ -248,8 +399,8 @@ async function dispatchBranch(m,sender){
     const show=['ask','full','read'].includes(m.show)?m.show:'read'
     openTabs.set(c.book,c.tab)
     const target=show==='full'&&Number.isSafeInteger(m.target?.round)&&Number.isSafeInteger(m.target?.widget)?m.target:undefined
-    if(link.child!==c.tab&&await focusLinked(link.child,link.path,'activate',{id:m.id,show,preview:m.preview,target,parentTab:c.tab}))return {ok:true}
-    return openKnown(c,row.item,link.path,show,m.preview,!!m.here,target)
+    return travel(c,row.item,link.path,show,m.preview,!!m.here,target,[link.child,row.childTab],'activate',
+      {id:m.id,show,preview:m.preview,target,parentTab:c.tab})
   }
   if(m.op==='return'){
     const draft=transient(c.book)
@@ -259,61 +410,90 @@ async function dispatchBranch(m,sender){
     }
     if(!row?.item?.branch||!row.book||row.child!==c.book||row.id!==m.id||row.book===c.book||bookAt(row.item.branch.origin)!==row.book)throw Error('home')
     const link=connectionFor(row)
-    // A tab id is only a hint. The exact original route and the extension's
-    // receiving script must acknowledge the request before changing focus.
-    for(const parent of new Set([openTabs.get(row.book),m.parentTab,link.parent])){
-      if(!Number.isSafeInteger(parent)||parent===c.tab)continue
-      if(await focusLinked(parent,link.origin,'home',{id:m.id,main:!!m.main,anchor:draft?row.item.anchor:undefined})){
-        openTabs.set(row.book,parent)
-        return {ok:true}
-      }
-    }
-    return openKnown(c,row.item,link.origin,m.main?'main':'home',undefined,!!m.here)
+    // An unsent same-tab fork must return through its own native source link.
+    // Another window may have the same book without the initiating draft.
+    if(draft&&m.here&&m.parentTab===c.tab)return openKnown(c,row.item,link.origin,m.main?'main':'home',undefined,true)
+    return travel(c,row.item,link.origin,m.main?'main':'home',undefined,!!m.here,undefined,
+      [openTabs.get(row.book),m.parentTab,link.parent,row.parentTab],'home',
+      {id:m.id,main:!!m.main,anchor:draft?row.item.anchor:undefined})
   }
   if(m.op==='permission')return {ok:true,auto:await chrome.permissions.contains({origins:[origin+'/*']})}
   if(m.op==='settings'){
-    await chrome.tabs.create({url:chrome.runtime.getURL('connect.html'),windowId:c.window,openerTabId:c.tab})
+    const url=chrome.runtime.getURL('connect.html')
+    for(const entry of await views('all')){
+      if(entry.from!==c.tab||entry.sourcePath!==c.path)continue
+      const found=await chrome.tabs.get(entry.tab).catch(()=>null)
+      if(found?.url===url){await focusTab(entry.tab);return {ok:true}}
+    }
+    const opened=await chrome.tabs.create({url,windowId:c.window,openerTabId:c.tab})
+    await views('put',opened.id,{tab:opened.id,from:c.tab,sourcePath:c.path})
     return {ok:true}
   }
   throw Error('op')
 }
+// The options page can only go back to its recorded opener. Neither the
+// chat address nor its id appears in the extension page's URL.
+async function settingsReturn(m,sender){
+  if(sender.id!==chrome.runtime.id||sender.url!==chrome.runtime.getURL('connect.html')||
+     !sender.tab||sender.frameId!==0||sender.tab.incognito)throw Error('options')
+  const current=sender.tab.id
+  const source=await views('get',current)
+  if(!source?.sourcePath||!Number.isInteger(source.from)||source.from===current)return {ok:false}
+  if(m.op==='source')return {ok:true}
+  if(m.op!=='return')throw Error('op')
+  const original=await chrome.tabs.get(source.from)
+  const path=source.sourcePath
+  if((original.pendingUrl||original.url)&&!atPath(original,path))return {ok:false}
+  const live=await sendTab(source.from,path,'settings-home')
+  if(!live?.ok&&!atPath(original,path))return {ok:false}
+  await focusTab(source.from)
+  return {ok:true}
+}
 chrome.runtime.onMessage.addListener((m,sender,respond)=>{
+  if(m?.scope==='folio-settings-1'){
+    settingsReturn(m,sender).then(respond,()=>respond({ok:false}))
+    return true
+  }
   if(m?.scope!==scope)return
   dispatchBranch(m,sender).then(respond,()=>respond({ok:false}))
   return true
 })
-// No all-page script. Observe only the short-lived child of a user-requested
-// native action. Without optional site access the toolbar click grants activeTab.
+// No all-page script. On loading, check for a user-requested branch or a
+// registered reader session before considering a document-specific injection.
 chrome.tabs.onCreated.addListener(tab=>{
   purgeTrips()
   const t=[...trips.values()].find(t=>t.item&&!t.manual&&t.ready&&t.parent.window===tab.windowId&&!t.candidate&&tab.openerTabId===t.parent.tab)
   if(t){t.candidate=tab.id;void showHint(tab.id)}
 })
+chrome.runtime.onStartup?.addListener(()=>{void views('clear').catch(()=>{})})
 chrome.tabs.onRemoved.addListener(id=>{
   provisional.delete(id)
   for(const [key,tab] of openTabs)if(tab===id)openTabs.delete(key)
   ownBoot.delete(id)
   for(const [key,t] of trips)if(t.candidate===id)trips.delete(key)
+  void views('delete',id).catch(()=>{})
 })
 chrome.tabs.onUpdated.addListener((id,change,tab)=>{
-  if(!trips.size||change.status!=='complete'||ownBoot.has(id))return
+  if(change.status!=='complete'||ownBoot.has(id)||tab.incognito)return
   purgeTrips()
-  const t=[...trips.values()].find(t=>t.ready&&!t.manual&&t.parent.window===tab.windowId&&
-    (t.candidate===id||(!t.expected&&(t.parent.tab===id||!t.candidate&&!t.existing.has(id)&&tab.active))))
-  if(!t)return
+  const t=[...trips.values()].find(t=>t.ready&&!t.manual&&
+    (t.candidate===id||(!t.expected&&t.parent.window===tab.windowId&&
+      (t.parent.tab===id||!t.candidate&&!t.existing.has(id)&&tab.active))))
   const href=tab.url||''
-  if(!href.startsWith(origin+'/'))return
-  const path=new URL(href).pathname,key=bookAt(path)
-  if(!key||(t.expected?key!==bookAt(t.expected):key===t.parent.book))return
+  if(href&&!href.startsWith(origin+'/'))return
   ownBoot.add(id)
   void (async()=>{
     try{
-      if(id!==t.parent.tab&&!(await chrome.permissions.contains({origins:[origin+'/*']})))return
-      const [frame]=await chrome.scripting.executeScript({target:{tabId:id},func:()=>!!document.getElementById('folio-root')})
-      if(!frame||frame.result||!trips.has(t.id))return
-      await chrome.scripting.executeScript({target:{tabId:id,documentIds:[frame.documentId]},files:['reader.js']})
-      await acknowledge(id)
-    }catch{void showHint(id)}
+      const path=href?new URL(href).pathname:'',key=bookAt(path)
+      if(t&&key&&(t.expected?t.expected===path:key!==t.parent.book)){
+        if(id!==t.parent.tab&&!t.expected&&!(await chrome.permissions.contains({origins:[origin+'/*']})))return
+        if(trips.has(t.id))await attachReader(id,path)
+        return
+      }
+      const row=await views('get',id)
+      if(!row?.view||path&&path!==row.path)return
+      await attachReader(id,row.path,true)
+    }catch{if(t)void showHint(id)}
     finally{ownBoot.delete(id)}
   })()
 })

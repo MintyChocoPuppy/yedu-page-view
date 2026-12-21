@@ -3,6 +3,8 @@ import {Layout,mount,type Page} from './pages'
 import type {Block} from './source'
 import {btn,el,stamp} from './render'
 import {summary,type Note,type Exchange,type Destination} from './notes'
+import {position,locate,readPlace,writePlace,type Place} from './place'
+import {Spread} from './spread'
 
 type ReadingTools={
   blocks:(e:Exchange)=>Block[]
@@ -11,6 +13,9 @@ type ReadingTools={
   ask:(n:Note)=>void
   exit:()=>void
   pending:(n:Note)=>boolean
+  view:()=>void
+  flush:()=>void
+  signal:AbortSignal
 }
 const number=(n:number)=>String(n).padStart(2,'0')
 const cropTitle=(text:string)=>{
@@ -46,9 +51,13 @@ export class LeafReader{
   private saved=new Map<string,Destination>()
   private returnTo?:HTMLElement
   private excluded:HTMLElement[]=[]
-  private places=new Map<string,number>()
+  private places=new Map<string,Place>()
+  private generation=0
+  private restoring=false
+  private lastPosition=''
   private following=false
   private wheel=0
+  private spread:Spread
   constructor(private stage:HTMLElement,private tools:ReadingTools){
     const header=el('div','bar'),heading=el('div','heading'),foot=el('div','composer')
     const nav=el('nav','navigator'),view=el('div','viewport')
@@ -67,6 +76,10 @@ export class LeafReader{
     this.map.append(head,this.toc.directory,this.grid);this.map.hidden=true
     this.phone.append(header,view,nav,this.bar,foot,this.map)
     this.root.append(this.measure,this.phone)
+    this.spread=new Spread(this.root,this.phone,this.bar,this.toc,{
+      signal:tools.signal,blocked:()=>!this.current||!this.map.hidden||this.stage.inert,
+      start:()=>{this.following=false},commit:index=>this.jump(index)
+    })
     // Keep selectors and keyboard routing separate from those of the main book.
     for(const item of this.root.querySelectorAll<HTMLElement>('[data-act]')){
       item.dataset.leaf=item.dataset.act!.replace(/^leaf-/,'');delete item.dataset.act
@@ -197,6 +210,11 @@ export class LeafReader{
   open(n:Note,originPage:number){
     if(this.active)this.close()
     this.current=n
+    this.tools.flush()
+    this.tools.view()
+    const token=++this.generation
+    this.restoring=true
+    this.lastPosition=''
     this.returnTo=(this.stage.getRootNode() as ShadowRoot).activeElement as HTMLElement||undefined
     this.excluded=[...this.stage.children].filter((v):v is HTMLElement=>v instanceof HTMLElement&&!v.inert)
     for(const v of this.excluded)v.inert=true
@@ -206,8 +224,26 @@ export class LeafReader{
     this.following=this.tools.pending(n)
     this.input.hidden=n.type==='memo'
     this.signature=''
-    this.pos=this.places.get(n.id)||0
+    this.pos=this.places.get(n.id)?.page||0
     this.refresh();this.back.focus({preventScroll:true})
+    void readPlace(n.id).then(stored=>{
+      if(this.generation!==token||this.current!==n||this.tools.signal.aborted)return
+      this.restoring=false
+      const at=stored||this.places.get(n.id)
+      if(!at||this.following){this.remember();return}
+      this.places.set(n.id,at)
+      const page=locate(this.pages,at,true)
+      if(page>=0&&page!==this.pos){this.pos=page;this.draw()}
+    })
+  }
+  private remember(){
+    const n=this.current
+    if(!n||this.restoring||this.tools.signal.aborted)return
+    const at=position(this.pages,this.pos)
+    if(!at||JSON.stringify(at)===this.lastPosition)return
+    this.places.set(n.id,at)
+    this.lastPosition=JSON.stringify(at)
+    writePlace(at,n.id)
   }
   refresh(){
     const n=this.current
@@ -235,7 +271,6 @@ export class LeafReader{
     if(!n)return
     const size=this.pages.length
     this.pos=Math.max(0,Math.min(this.pos,size-1))
-    this.places.set(n.id,this.pos)
     const p=this.pages[this.pos]
     if(!p)return
     this.toc.update(this.pos)
@@ -256,6 +291,8 @@ export class LeafReader{
     this.thumbs(this.bar,false)
     if(align)this.bar.scrollLeft=28*this.pos
     if(!this.map.hidden)this.refreshMap()
+    this.spread.update(this.pages,this.pos)
+    if(this.following)this.remember()
   }
   private thumbs(dest:HTMLElement,large:boolean){
     while(dest.childElementCount>this.pages.length)dest.lastElementChild!.remove()
@@ -291,8 +328,9 @@ export class LeafReader{
     this.body.inert=false;this.input.inert=false;this.toc.tab.setAttribute('aria-expanded','false')
   }
   private jump(i:number,keep=false,align=true,follow=false){
+    this.generation++;this.restoring=false
     if(!keep)this.hideMap()
-    this.pos=i;this.following=follow;this.draw(align)
+    this.pos=i;this.following=follow;this.draw(align);this.remember()
   }
   private act(name:string){
     if(!this.current)return
@@ -314,7 +352,7 @@ export class LeafReader{
     const k=e.key,focus=(this.root.getRootNode() as ShadowRoot).activeElement
     const editing=focus===this.toc.filter
     if(k==='Escape'){
-      if(!this.map.hidden)this.act('close-map');else this.close()
+      if(!this.spread.cancel()){if(!this.map.hidden)this.act('close-map');else this.close()}
     }else if(k==='Tab'){
       const controls=[...this.root.querySelectorAll<HTMLElement>('button:not(:disabled),input,[tabindex="0"]')]
         .filter(n=>!n.closest('[hidden],[inert]')&&n.tabIndex>=0&&n.getClientRects().length)
@@ -332,7 +370,10 @@ export class LeafReader{
   }
   close(){
     if(!this.current)return
+    this.generation++;this.restoring=false
     this.current=undefined;this.pages=[];this.signature=''
+    this.spread.clear()
+    this.tools.view()
     this.hideMap();this.root.remove()
     this.bar.replaceChildren();this.body.replaceChildren();delete this.body.dataset.v
     this.layout.clear();this.models.clear();this.saved.clear();this.toc.build([])

@@ -58,7 +58,7 @@ class Store{
         return Promise.resolve({ok:true,items})
       }
       if(op==='save')localStorage.setItem(demoKey+key,JSON.stringify(note))
-      else localStorage.removeItem(demoKey+key)
+      else {localStorage.removeItem(demoKey+key);localStorage.removeItem('folio.place.'+key)}
       return Promise.resolve({ok:true,items:[]})
     }
     return chrome.runtime.sendMessage({scope:tag,op,id:key,book:this.book,item:note})

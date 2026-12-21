@@ -3,6 +3,8 @@ import {Notebook,bookKey,draftPath,type Anchor,type Note,type Destination} from 
 import {ForkGate,checkCandidate,listen,menuFor,paper,proof,request,supported,navLink} from './fork'
 import {openRoom} from './room'
 import {LeafReader} from './leaf'
+import {position,locate,readPlace,writePlace,rememberView,demoView,type Place,type View} from './place'
+import {Spread,geometry} from './spread'
 import {Margin} from './margin'
 import {Contents} from './contents'
 import {NativeLayer} from './layer'
@@ -62,9 +64,9 @@ async function launch(transfer?:Transfer){
     boot('','未找到匹配的原回答，未关联便条。');return
   }
   if(ctx.ok&&ctx.view==='room'){openRoom(ctx as any,launch);return}
-  boot(ctx.select,ctx.view==='unlinked'?'此分支已解除关联，可独立阅读。':'',ctx.main,ctx.anchor)
+  boot(ctx.select,ctx.view==='unlinked'?'此分支已解除关联，可独立阅读。':'',ctx.main,ctx.anchor,ctx.resume)
 }
-function boot(select='',notice='',main=false,draftAnchor?:Anchor){
+function boot(select='',notice='',main=false,draftAnchor?:Anchor,resume:View|undefined=demoView()){
   const host=el('div');host.id=ROOT;host.dataset.version=VERSION
   const shadow=host.attachShadow({mode:'open'})
   const style=el('style','',css)
@@ -121,7 +123,7 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor){
     },
     reconnect:(n,target)=>{void enterBranch(n,'full',target)},
     ask:n=>{if(n.branch)void enterBranch(n,'ask');else write(undefined,n)},
-    exit:closeNote,pending:n=>book.active===n
+    exit:closeNote,pending:n=>book.active===n,view:saveView,flush:()=>book.store.flush(),signal
   })
   let current=0,following=false,busy=false,dirty=0,toastId=0,streamTimer=0,route=location.pathname
   let panels:Page[]=[],previousPage='',mode:'read'|'native'|'input'='read',ready=false
@@ -132,8 +134,45 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor){
   let pending: {dir:number;keys:Set<string>;time:number}|null=null
   let pendingTarget:{key:string;time:number}|null=null
   let pendingPage:{note:Note;time:number}|null=null,restored=false
+  let bookmark:Place|undefined,seekAt=0,seekTried=false,lastPosition='',lastView=''
   let incoming=select,connecting=false,syncing=false,returnUntil=0,transferring=false
+  function saveView(){
+    if(signal.aborted||route!==location.pathname||transferring)return
+    const view={note:leaf.active?.id||margin.item?.id||'',full:!!leaf.active}
+    const id=JSON.stringify(view)
+    if(lastView!==id&&bookKey()){lastView=id;rememberView(view)}
+  }
+  function savePosition(){
+    if(!readingStarted||bookmark||!panels[current]||signal.aborted||transferring||location.pathname!==route||!bookKey())return
+    const key=panels[current].parts[0].key
+    const offset=frames.find(f=>f.turn.blocks.some(b=>b.key===key))?.offset
+    const place=position(panels,current,offset)
+    if(!place)return
+    const id=JSON.stringify(place)
+    if(id!==lastPosition){lastPosition=id;writePlace(place)}
+  }
+  function restorePosition(root:HTMLElement){
+    if(!bookmark||!panels.length)return
+    following=false
+    if(!seekAt)seekAt=Date.now()
+    const fallback=Date.now()-seekAt>3800
+    const best=locate(panels,bookmark,fallback)
+    if(best>=0){
+      current=best
+      bookmark=undefined
+      return
+    }
+    if(virtual&&!seekTried&&bookmark.offset!=null){
+      seekTried=true
+      root.scrollTo({top:bookmark.offset+2,behavior:'instant' as ScrollBehavior})
+    }
+  }
   const preview=()=>paper(sheet,rail,name.textContent||'',contents.tab.textContent||'')
+  const spread=new Spread(stage,phone,rail,contents,{
+    signal,blocked:()=>mode!=='read'||!map.hidden||margin.visible&&note.matches('.compact,.enlarged')||
+      gate.visible||!!leaf.active||transferring||!!pending,
+    start:()=>{following=false;pendingTarget=null;closeNote();pick.reset()},commit:index=>go(index)
+  })
   function restoreDraftAnchor(a:Anchor,edit=false){
     let pos=-1
     for(const [i,p] of panels.entries())if(p.parts.some(f=>f.key===a.key&&f.start<=a.start))pos=i
@@ -167,10 +206,15 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor){
       return
     }
     if(!result.ok)notify('未能连接原分支，请先检查聊天是否仍可访问。')
+    else if(result.waiting)notify('分支已打开，请在对应标签页点一次页读。')
     else if(result.newTab)notify('若分支未自动接入，在新标签页点一次页读。')
   }
   listen(signal,m=>{
     if(location.pathname!==route||signal.aborted)return {ok:false}
+    if(m.op==='settings-home'){
+      if(gate.visible&&!gate.inFlight)gate.close()
+      return {ok:true}
+    }
     if(m.op==='draft'&&gate.pending===m.item?.id){
       gate.close(false);notify('分支已打开，发送后会保存便条。');return {ok:true}
     }
@@ -268,11 +312,12 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor){
     toastId=window.setTimeout(()=>toast.hidden=true,2400)
   }
   function size(){
-    const gap=innerWidth<520?0:18
-    host.style.setProperty('--zoom',String(Math.max(.1,Math.min(innerWidth/393,(innerHeight-gap)/852,1.28))))
+    host.style.setProperty('--zoom',String(geometry().zoom))
     margin.resize()
   }
   function leave(){
+    if(signal.aborted)return
+    if(!transferring&&route===location.pathname)rememberView()
     life.abort();changes.disconnect();writer.close();layer.close();gate.close();leaf.close();book.store.flush();layout.clear();clearHighlight()
     for(const id of [dirty,toastId,streamTimer])clearTimeout(id)
     frames=[];panels=[];blockMap.clear();book.live.clear()
@@ -354,16 +399,20 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor){
     }
     if(!map.hidden)refreshMap(align||slideLock)
     if(align&&!slideLock)centerRail()
+    spread.update(panels,current)
+    margin.resize()
+    savePosition()
   }
   function closeNote(){
     if(!margin.visible)return
-    margin.close();highlightAnchor();markNotes()
+    margin.close();highlightAnchor();markNotes();saveView()
   }
   function showNote(n?:Note,selected?:PickedText){
     if(!n&&!panels.length)return
     following=false;closeMap();pick.reset()
+    margin.resize()
     if(n)margin.open(n);else margin.blank(anchorFor(selected))
-    markNotes();highlightAnchor()
+    markNotes();highlightAnchor();saveView()
   }
   function closeMap(){
     const open=!map.hidden
@@ -394,6 +443,7 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor){
     ;(row||contents.book).focus({preventScroll:true})
   }
   function go(index:number,follow=false,align=true,keepMap=false){
+    bookmark=undefined;resume=undefined;pendingTarget=null;pendingPage=null
     closeNote();pick.reset();if(!keepMap)closeMap();following=follow
     if(index<0||index>=panels.length){
       if(virtual&&panels.length){loadPart(index<0?-1:1);return}
@@ -448,7 +498,7 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor){
         return
       }
       // A new chat receives its permanent URL when the first message is sent.
-      if(!route.includes('/c/')&&location.pathname.includes('/c/')){route=location.pathname;book.store.updateBook()}
+      if(!route.includes('/c/')&&location.pathname.includes('/c/')){route=location.pathname;book.store.updateBook();saveView()}
       else {leave();return}
     }
     if(gate.visible)return
@@ -533,6 +583,7 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor){
     }
     if(following)current=panels.length-1
     else if(anchor){const found=idx(anchor.key,anchor.start);if(found!==-1)current=found}
+    if(bookmark)restorePosition(root)
     if(pending){
       const req=pending
       const added=frames.filter(f=>!req.keys.has(f.turn.key))
@@ -560,6 +611,14 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor){
       const item=book.items.get(incoming);incoming=''
       if(item?.branch)selectBranch(item,main)
       else if(draftAnchor)restoreDraftAnchor(draftAnchor,main)
+    }else if(resume&&!bookmark){
+      const {note,full}=resume
+      resume=undefined
+      const n=book.items.get(note)
+      if(n&&mode==='read'&&!gate.visible&&!margin.visible&&map.hidden){
+        showNote(n)
+        if(full)leaf.open(n,current+1)
+      }else saveView()
     }
   }
   function schedule(){
@@ -637,8 +696,8 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor){
         else if(book.count)openMap(false,true)
         break
       case 'new-note':showNote();break
-      case 'note-prev':margin.cycle(-1);highlightAnchor();break
-      case 'note-next':margin.cycle(1);highlightAnchor();break
+      case 'note-prev':margin.cycle(-1);highlightAnchor();saveView();break
+      case 'note-next':margin.cycle(1);highlightAnchor();saveView();break
       case 'find-note-page':if(margin.item)locateNote(margin.item);break
       case 'expand-note':
         if(margin.item?.type==='chat')leaf.open(margin.item,current+1)
@@ -646,7 +705,7 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor){
         break
       case 'read-note':if(margin.item)leaf.open(margin.item,current+1);break
       case 'open-branch':if(margin.item?.branch)void enterBranch(margin.item,'read');break
-      case 'remove-note':void margin.erase().then(ok=>{if(ok){held=false;highlightAnchor();sample();markNotes()}});break
+      case 'remove-note':void margin.erase().then(ok=>{if(ok){held=false;highlightAnchor();sample();markNotes();saveView()}});break
       case 'continue-note':if(margin.item)write(undefined,margin.item);break
       case 'quote-ask':{const item=pick.take();if(item)write(item);break}
       case 'quote-note':{const item=pick.take();if(item)showNote(undefined,item);break}
@@ -760,6 +819,7 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor){
       return
     }
     if(leaf.active){leaf.keyboard(e);return}
+    if(e.key==='Escape'&&spread.cancel()){e.preventDefault();e.stopPropagation();return}
     if(e.key==='Tab'){
       const layer=!note.hidden?note:!pick.bar.hidden?pick.bar:phone
       const controls=[...layer.querySelectorAll<HTMLElement>('textarea,input,button:not(:disabled),[tabindex="0"]')].filter(n=>
@@ -794,7 +854,7 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor){
   host.addEventListener(CLOSE,leave,{once:true})
   function watch(){
     if(signal.aborted)return
-    if(location.pathname!==route||!thread?.isConnected||pending||pendingPage||pendingTarget||book.tracking||(mode==='input'&&!writer.valid)||busy!==streaming())schedule()
+    if(location.pathname!==route||!thread?.isConnected||pending||pendingPage||pendingTarget||bookmark||book.tracking||(mode==='input'&&!writer.valid)||busy!==streaming())schedule()
     if(mode==='native'&&!layer.valid)schedule()
     streamTimer=window.setTimeout(watch,475)
   }
@@ -804,10 +864,16 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor){
   stage.setAttribute('aria-modal','true')
   window.addEventListener('pagehide',()=>book.store.flush(),{signal})
   size()
-  void book.load().then(()=>{
+  if(!resume?.note)saveView()
+  void Promise.all([book.load(),readPlace()]).then(([,at])=>{
     if(signal.aborted)return
-    ready=true;sample();watch();stage.focus({preventScroll:true})
+    bookmark=incoming?undefined:at
+    ready=true;sample();watch()
+    if(!leaf.active&&!margin.visible)stage.focus({preventScroll:true})
     if(notice)notify(notice)
   })
 }
-void launch()
+const runtime=globalThis as typeof globalThis & {__folioAutoStart?:{path:string;until:number}}
+const auto=runtime.__folioAutoStart
+delete runtime.__folioAutoStart
+if(!auto||auto.until>=Date.now()&&auto.path===location.pathname&&!document.getElementById(ROOT))void launch()

@@ -1,4 +1,5 @@
-// Activated by an explicit toolbar click. No always-on host permission.
+// The toolbar starts or closes a reading session. An active session can
+// resume on a same-book reload. No permanent host permission is required.
 chrome.action.onClicked.addListener(async tab => {
   if (tab.id == null) return
   const tabId = tab.id
@@ -23,13 +24,15 @@ chrome.action.onClicked.addListener(async tab => {
 let openDB
 function database(){
   if(!openDB)openDB=new Promise((resolve,reject)=>{
-    const request=indexedDB.open('folio-local',2)
+    const request=indexedDB.open('folio-local',3)
     request.onupgradeneeded=()=>{
       const db=request.result
       const notes=db.objectStoreNames.contains('notes')?request.transaction.objectStore('notes'):
         db.createObjectStore('notes',{keyPath:['book','id']})
       if(!notes.indexNames.contains('by-book'))notes.createIndex('by-book','book')
       if(!notes.indexNames.contains('by-branch'))notes.createIndex('by-branch','child',{unique:true})
+      if(!db.objectStoreNames.contains('places'))db.createObjectStore('places',{keyPath:['book','id']})
+      if(!db.objectStoreNames.contains('views'))db.createObjectStore('views',{keyPath:'tab'})
     }
     request.onsuccess=()=>{
       const db=request.result
@@ -52,11 +55,11 @@ async function handleNote(m,sender){
       typeof m.item.anchor?.key!=='string'||JSON.stringify(m.item).length>2000000))throw Error()
   const db=await database()
   return new Promise((resolve,reject)=>{
-    const tx=db.transaction('notes',m.op==='list'?'readonly':'readwrite')
+    const tx=db.transaction(m.op==='remove'?['notes','places']:'notes',m.op==='list'?'readonly':'readwrite')
     const store=tx.objectStore('notes')
     let request
     if(m.op==='list')request=store.index('by-book').getAll(book)
-    else if(m.op==='remove')store.delete([book,m.id])
+    else if(m.op==='remove'){store.delete([book,m.id]);tx.objectStore('places').delete([book,m.id])}
     else {
       const read=store.get([book,m.id])
       read.onsuccess=()=>{

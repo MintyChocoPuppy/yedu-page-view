@@ -63,7 +63,7 @@ export class Margin{
   resize(){
     const zoom=Number(this.panel.getRootNode() instanceof ShadowRoot?
       ((this.panel.getRootNode() as ShadowRoot).host as HTMLElement).style.getPropertyValue('--zoom'):1)||1
-    const side=innerWidth/2-196.5*zoom
+    const side=parseFloat(this.panel.parentElement?.style.getPropertyValue('--note-room')||'')||innerWidth/2-196.5*zoom
     this.panel.classList.toggle('compact',side<318)
     this.edge.classList.toggle('inside',side<49)
   }

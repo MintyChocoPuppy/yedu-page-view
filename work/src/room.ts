@@ -6,6 +6,8 @@ import {Layout,mount} from './pages'
 import {NativeLayer} from './layer'
 import {Composer} from './compose'
 import {LeafReader} from './leaf'
+import {rememberView} from './place'
+import {geometry} from './spread'
 import {Transcript} from './transcript'
 import {draftPath,type Note,type Destination} from './notes'
 
@@ -49,11 +51,15 @@ export function openRoom(data:{item:Note;preview?:Paper;show:string;target?:Dest
   const layer=new NativeLayer(shadow,stage,()=>resume())
   const writer=new Composer(layer,(_,text)=>{history.arm(text);schedule()},true)
   const live=new Map<string,Block>()
-  const leaf=new LeafReader(stage,{
+  const leaf:LeafReader=new LeafReader(stage,{
     blocks:history.blocks,show:openNative,
     reconnect:()=>tell('原组件尚未载入，可从右上角查看原生分支。'),
-    ask:()=>write(false),exit:()=>{void goHome()},pending:()=>history.active
+    ask:()=>write(false),exit:()=>{void goHome()},pending:()=>history.active,
+    signal,flush:()=>history.flush(),view:()=>saveView()
   })
+  function saveView(full=!!leaf.active){
+    if(!signal.aborted&&location.pathname===path)rememberView({note:n.id,full})
+  }
   let preview=data.preview,mode:'read'|'input'|'native'='read'
   let pageNo=preview?.number||n.anchor.page+1,toast=0,timer=0,poll=0
   let prior='',follow=true,lastRoot:HTMLElement|undefined,initial=data.show,readyUntil=Date.now()+18000
@@ -67,7 +73,7 @@ export function openRoom(data:{item:Note;preview?:Paper;show:string;target?:Dest
     toast=window.setTimeout(()=>notice.hidden=true,3400)
   }
   function size(){
-    const zoom=Math.max(.1,Math.min(innerWidth/393,(innerHeight-(innerWidth<520?0:18))/852,1.28))
+    const {zoom}=geometry()
     host.style.setProperty('--zoom',String(zoom))
     panel.classList.toggle('compact',innerWidth/2-196.5*zoom<318)
   }
@@ -197,9 +203,11 @@ export function openRoom(data:{item:Note;preview?:Paper;show:string;target?:Dest
       return
     }
     if(!r.ok)tell('原书页暂时无法打开。分支内容仍可在本页使用。')
+    else if(r.waiting)tell('原书页已打开，请在对应标签页点一次页读。')
   }
   function leave(){
     if(signal.aborted)return
+    if(!transferring&&location.pathname===path)rememberView()
     life.abort();observer.disconnect();history.dispose()
     writer.close();layer.close();leaf.close()
     for(const id of [timer,poll,toast])clearTimeout(id)
@@ -226,7 +234,7 @@ export function openRoom(data:{item:Note;preview?:Paper;show:string;target?:Dest
       return
     }
     path=ref.path=next;ref.updated=result.updated
-    history.flush();updateStatus();schedule()
+    saveView();history.flush();updateStatus();schedule()
   }
   function sample(){
     timer=0
@@ -259,7 +267,7 @@ export function openRoom(data:{item:Note;preview?:Paper;show:string;target?:Dest
     render()
     const editor=composer()
     if(editor)everReady=true
-    if(initial&&(editor&&root&&(history.origin||n.exchanges.length)||Date.now()>readyUntil)){
+    if(initial&&(initial==='full'&&n.exchanges.length||editor&&root&&(history.origin||n.exchanges.length)||Date.now()>readyUntil)){
       const action=initial;initial=''
       activate(action,undefined,data.target)
     }
@@ -321,6 +329,7 @@ export function openRoom(data:{item:Note;preview?:Paper;show:string;target?:Dest
   listen(signal,m=>{
     if(m.op!=='activate'||m.id!==n.id||location.pathname!==path)return {ok:false}
     if(Number.isSafeInteger(m.parentTab))parentTab=m.parentTab
+    if(initial){initial=m.show;data.target=m.target;if(m.preview){preview=m.preview;paper()};schedule();return {ok:true}}
     activate(m.show,m.preview,m.target);return {ok:true}
   })
   replies.addEventListener('scroll',()=>{follow=replies.scrollHeight-replies.scrollTop-replies.clientHeight<45})
@@ -329,5 +338,5 @@ export function openRoom(data:{item:Note;preview?:Paper;show:string;target?:Dest
   window.addEventListener('pagehide',()=>history.flush(),{signal})
   document.addEventListener('visibilitychange',()=>{if(document.hidden)history.flush();else schedule()},{signal})
   host.addEventListener('folio-close',leave,{once:true})
-  size();paper();sample();tick()
+  saveView(data.show==='full');size();paper();sample();tick()
 }
