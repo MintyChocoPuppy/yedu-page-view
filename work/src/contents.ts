@@ -77,6 +77,17 @@ export class Contents{
     }
   }
   get count(){return this.entries.length}
+  markNotes(count:(page:number)=>number){
+    for(const entry of this.entries){
+      const row=this.rows.get(entry.key)
+      if(!row)continue
+      let notes=0
+      for(let i=entry.page;i<=entry.last;i++)notes+=count(i)
+      if(notes)row.dataset.notes=String(notes)
+      else delete row.dataset.notes
+      row.setAttribute('aria-label',row.title+(notes?' · '+notes+' 张便条':''))
+    }
+  }
   select(key:string){
     const entry=this.entries.find(e=>e.key===key)
     if(entry)this.selected=entry.key

@@ -395,6 +395,7 @@ body {font:16px/1.72 system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft
   const form=byId("demo-form"), input=byId("prompt-textarea"), send=form.querySelector("button");
   const thread=byId("demo-thread"), conversation=byId("demo-conversation");
   const sendIcon=send.innerHTML;
+  const sessionKey=crypto.randomUUID?.()||Date.now().toString(36);
   let streaming=null, sequence=1;
   function controls() {
     send.disabled=!streaming&&!input.value.trim();
@@ -443,12 +444,12 @@ body {font:16px/1.72 system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft
     const user=document.createElement("article");
     user.className="demo-user";
     user.dataset.messageAuthorRole="user";
-    user.dataset.messageId="demo-u-"+sequence;
+    user.dataset.messageId="demo-u-"+sessionKey+'-'+sequence;
     user.textContent=text;
     const article=document.createElement("article");
     article.className="demo-response";
     article.dataset.messageAuthorRole="assistant";
-    article.dataset.messageId="demo-a-"+sequence;
+    article.dataset.messageId="demo-a-"+sessionKey+'-'+sequence;
     article.dataset.isStreaming="true";
     article.innerHTML="<div data-response-body><div data-dil-response></div></div>";
     streaming={article,body:article.querySelector("[data-dil-response]"),index:0,offset:0,timer:0};

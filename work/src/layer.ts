@@ -8,6 +8,7 @@ const labels:Partial<Record<Block['kind'],string>>={
 const clickable='button:enabled,input:enabled,select:enabled,textarea:enabled,a[href],iframe,[tabindex],[contenteditable=true]'
 const liveSelector='[data-folio-live][popover]:popover-open'
 const px=(n:number)=>n+'px'
+type Writing={editor:HTMLElement;tabs:HTMLElement;info:HTMLElement}
 function surface(node:HTMLElement){
   for(let n:HTMLElement|null=node;n;n=n.parentElement){
     const bg=getComputedStyle(n).backgroundColor
@@ -33,7 +34,7 @@ export class NativeLayer{
     target:HTMLElement;gap:HTMLElement;sheet:CSSStyleSheet;listener:AbortController
     resize:ResizeObserver; originalScroll:number; questions:HTMLElement[]; index:number
     origin:Element|null;commandTop?:number;marked?:HTMLElement
-    scroller:HTMLElement|null;top:number;width:number;height:number
+    scroller:HTMLElement|null;top:number;width:number;height:number;writing?:Writing
   }
   constructor(private shadow:ShadowRoot,private stage:HTMLElement,private onReturn:()=>void){
     this.shade.hidden=this.resume.hidden=true
@@ -52,14 +53,11 @@ export class NativeLayer{
     this.resume.hidden=false;this.resume.title=label;this.resume.setAttribute('aria-label',label)
     this.resume.replaceChildren(icon('resume'),label)
   }
-  writing(page:number){
-    this.shadow.append(this.resume);this.caption(page)
-  }
   get valid(){
     const s=this.state
     return !!s&&s.target.isConnected&&s.target.matches(':popover-open')&&s.target.parentElement===s.origin
   }
-  open(block:Block,page:number){
+  open(block:Block,page:number,writing?:Writing){
     if(this.state)return false
     const target=block.target??block.source
     if(!target.isConnected||typeof target.showPopover!=='function'||target.hasAttribute('popover')||
@@ -78,13 +76,13 @@ export class NativeLayer{
     const resize=new ResizeObserver(()=>this.position())
     const questions=block.quiz?.questions??[]
     const scroller=target.closest<HTMLElement>('.thread-scroll-container,[data-conversation-thread],[data-testid="conversation-thread"]')
-    this.state={target,gap,sheet,listener,resize,origin:target.parentElement,
+    this.state={target,gap,sheet,listener,resize,origin:target.parentElement,writing,
       scroller,top:scroller?.scrollTop??0,width:innerWidth,height:innerHeight,
       originalScroll:target.scrollTop,questions,index:Math.max(0,block.quiz?.index??0)}
     try{
       const backing=surface(target)
       const isReplaced=target.matches('img,video,canvas,iframe')
-      const desired=Math.max(560,Math.min(736,Math.ceil(rect.width)))
+      const desired=writing?620:Math.max(560,Math.min(736,Math.ceil(rect.width)))
       const rules:Record<string,string>={
         'box-sizing':'border-box',position:'fixed',inset:'auto',top:'calc(50% + 24px)',left:'50%',
         transform:'translate(-50%,-50%)',translate:'none',rotate:'none',scale:'none',
@@ -106,15 +104,27 @@ export class NativeLayer{
       if(!isReplaced&&['top','right','bottom','left'].every(x=>rules['padding-'+x]==='0px')){
         rules['padding']='14px'
       }
+      if(writing)Object.assign(rules,{
+        top:'auto',bottom:'clamp(18px, 12dvh, 120px)',transform:'translateX(-50%)',
+        'max-height':'min(60dvh, calc(100dvh - 152px))',
+        'overflow-x':'visible','overflow-y':'visible'
+      })
       sheet.replaceSync(liveSelector+'{}'+liveSelector+'::backdrop{background:transparent!important;pointer-events:none!important}'+
-        liveSelector+' [data-folio-question]{outline:2px solid #a987e4!important;outline-offset:-2px!important;border-radius:12px}')
+        liveSelector+' [data-folio-question]{outline:2px solid #a987e4!important;outline-offset:-2px!important;border-radius:12px}'+
+        (writing?liveSelector+' :is([contenteditable="true"],textarea){max-height:min(32dvh,260px)!important;overflow-y:auto!important}'+
+        'body>:is([data-radix-popper-content-wrapper],[role=menu],[role=listbox],[role=dialog]),body>div:has(>[data-radix-popper-content-wrapper]){z-index:2147483647!important}':''))
       const rule=(sheet.cssRules[0] as CSSStyleRule).style
       for(const [k,v] of Object.entries(rules))rule.setProperty(k,v,'important')
       document.adoptedStyleSheets.push(sheet)
       this.bar.prepend(this.resume);this.caption(page)
       this.title.textContent=block.diagram==='flow'?'完整流程图':labels[block.kind]||'原文'
-      this.title.hidden=questions.length>0
+      this.title.hidden=questions.length>0||!!writing
       this.steps.hidden=!questions.length
+      this.panel.classList.toggle('writing',!!writing)
+      if(writing){
+        this.bar.append(writing.tabs);this.panel.append(writing.info)
+        this.panel.setAttribute('aria-label','向 ChatGPT 提问')
+      }else this.panel.setAttribute('aria-label','互动操作')
       this.panel.style.backgroundColor=backing
       // Keep the ChatGPT scroll row the same size while its child is in the top layer.
       if(rect.height>0&&style.position!=='absolute'&&style.position!=='fixed')target.before(gap)
@@ -129,7 +139,7 @@ export class NativeLayer{
       window.addEventListener('resize',()=>this.position(),{signal})
       target.addEventListener('scroll',()=>this.scrolled(),{signal,passive:true})
       target.addEventListener('toggle',()=>{if(!this.valid&&this.state)this.onReturn()},{signal})
-      this.resume.focus({preventScroll:true})
+      ;(writing?.editor||this.resume).focus({preventScroll:true})
       if(questions.length&&block.quiz!.index>=0)this.seek(block.quiz!.index)
       else{
         target.scrollTop=block.kind==='action'||(questions.length&&block.kind==='text')?target.scrollHeight:0
@@ -145,7 +155,8 @@ export class NativeLayer{
     if(!this.valid)return
     const s=this.state!
     const r=s.target.getBoundingClientRect()
-    Object.assign(this.panel.style,{left:px(r.left),top:px(r.top-48),width:px(r.width),height:px(r.height+48)})
+    const header=s.writing?96:48
+    Object.assign(this.panel.style,{left:px(r.left),top:px(r.top-header),width:px(r.width),height:px(r.height+header)})
     if(s.width!==innerWidth||s.height!==innerHeight){
       s.width=innerWidth;s.height=innerHeight
       if(s.questions.length)this.seek(s.index)
@@ -202,10 +213,12 @@ export class NativeLayer{
     const s=this.state
     if(!s||!this.valid)return
     // Nested native dialogs or popovers keep their own Escape and focus behavior.
-    if(document.querySelector('dialog[open],[aria-modal="true"]:not([hidden]),:popover-open:not([data-folio-live])'))return
+    if(document.querySelector('dialog[open],[aria-modal="true"]:not([hidden]),:popover-open:not([data-folio-live])')||
+      (s.writing&&(s.target.querySelector('[aria-expanded=true][aria-controls][aria-haspopup]')||
+        [...document.querySelectorAll('[role=menu]:not([hidden]),[role=listbox]:not([hidden])')].some(n=>n.getClientRects().length))))return
     if(e.key==='Escape'){e.preventDefault();e.stopPropagation();this.onReturn();return}
     if(e.key!=='Tab')return
-    const all=[...this.bar.querySelectorAll<HTMLElement>('button'),...s.target.querySelectorAll<HTMLElement>(clickable)]
+    const all=[...this.panel.querySelectorAll<HTMLElement>('button'),...s.target.querySelectorAll<HTMLElement>(clickable)]
     if(s.target.matches(clickable))all.push(s.target)
     const enabled=all.filter(n=>n.tabIndex>=0&&!n.matches(':disabled')&&!n.closest('[hidden],[inert]')&&n.getClientRects().length&&getComputedStyle(n).visibility!=='hidden')
     if(!enabled.length)return
@@ -221,6 +234,7 @@ export class NativeLayer{
       s.listener.abort();s.resize.disconnect()
       const {target,sheet,gap,scroller}=s
       s.marked?.removeAttribute('data-folio-question')
+      if(s.writing){s.writing.tabs.remove();s.writing.info.remove()}
       if(target.hasAttribute('data-folio-live')){
         if(target.isConnected&&target.matches(':popover-open')){try{target.hidePopover()}catch{}}
         if(target.getAttribute('popover')==='manual')target.removeAttribute('popover')

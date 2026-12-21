@@ -8,6 +8,7 @@ export function el<K extends keyof HTMLElementTagNameMap>(name:K, cl='',text='')
 }
 const svgNS='http://www.w3.org/2000/svg'
 const paths:Record<string,string>={
+  plus:'M5 12h14M12 5v14',
   exit:'M6 6l12 12M18 6 6 18', prev:'M15 5l-7 7 7 7', next:'M9 5l7 7-7 7',
   overview:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
   book:'M12 6C9 4 6 4 2 4v15c4 0 7 0 10 2 3-2 6-2 10-2V4c-4 0-7 0-10 2Zm0 0v15',

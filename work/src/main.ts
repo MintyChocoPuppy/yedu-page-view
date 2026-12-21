@@ -1,9 +1,12 @@
+import {Composer,SelectionTools,type PickedText} from './compose'
+import {Notebook,type Anchor,type Note} from './notes'
+import {Margin} from './margin'
 import {Contents} from './contents'
 import {NativeLayer} from './layer'
 import css from './reader.css'
 import {el,icon,btn} from './render'
 import {Layout,Page,mount} from './pages'
-import {composer,findRoot,streaming,readTurns,Block,Turn} from './source'
+import {findRoot,streaming,readTurns,Block,Turn} from './source'
 
 const ROOT='folio-root',CLOSE='folio-close'
 function boot(){
@@ -26,10 +29,12 @@ function boot(){
   const count=btn('overview-count','查看全部书页','summary','')
   nav.append(first,prev,contents.tab,count,next,last)
   const footer=el('div','composer')
-  const ask=btn('ask',DEMO?'尝试模拟追问':'回原对话继续提问','ask','ask')
+  const ask=btn('ask',DEMO?'发起本地模拟提问':'在书页上展开 ChatGPT 输入框','ask','ask')
   const arrow=el('span');arrow.append(icon('chevron'))
-  ask.append(DEMO?'模拟追问，试试边聊边翻':'回到 ChatGPT 继续提问',arrow)
-  const memo=btn('note','本页便条，仅本次打开期间保留')
+  const askLabel=el('span','ask-name'),askTag=el('b','ask-tag')
+  arrow.className='ask-arrow'
+  ask.append(askLabel,askTag,arrow)
+  const memo=btn('note','本页便条')
   footer.append(memo,ask)
   const bench=el('div','measure')
   const map=el('section','map'),grid=el('div','collection')
@@ -40,38 +45,96 @@ function boot(){
   more.append(older,newer)
   mapTop.append(contents.header,sectionCount,btn('close-map','关闭总览','ic','exit'))
   map.append(mapTop,more,contents.directory,grid);map.hidden=true
-  const note=el('aside','sheet'),noteTop=el('div','sheet-top'),noteTitle=el('b'),noteText=el('textarea'),done=btn('save','收起便条','flat','')
-  noteText.maxLength=6000;noteText.placeholder='记下这一页的疑问或理解…'
-  done.append('完成');noteTop.append(noteTitle,done)
-  note.append(noteTop,noteText,el('small','','便条只在本次阅读中保留，退出后清空。'));note.hidden=true
   const toast=el('div','notice');toast.hidden=true;toast.setAttribute('role','status')
-  phone.append(head,viewport,nav,rail,footer,map,note,toast)
+  phone.append(head,viewport,nav,rail,footer,map,toast)
   stage.append(phone);shadow.append(style,bench,stage);document.body.append(host)
   const layer=new NativeLayer(shadow,stage,()=>act('resume'))
   const life=new AbortController(),signal=life.signal
-  const layout=new Layout(bench),memos=new Map<string,string>()
+  const layout=new Layout(bench),book=new Notebook(notify)
+  const margin=new Margin(book,()=>markNotes())
+  const note=margin.panel
+  stage.append(note,margin.edge)
+  contents.header.append(margin.tab);map.append(margin.list);contents.directory.hidden=true
+  const pick=new SelectionTools(shadow,sheet,()=>mode==='read'&&map.hidden&&!margin.visible,signal)
+  stage.append(pick.bar)
+  const writer=new Composer(layer,(intent,text)=>{
+    if(!book.active){book.start(intent,[...known,...frames.map(f=>f.turn.key)],text);schedule()}
+  })
   let current=0,following=false,busy=false,dirty=0,toastId=0,streamTimer=0,route=location.pathname
-  let panels:Page[]=[],previousPage='',mode:'read'|'native'|'input'='read',wasStreaming=false
+  let panels:Page[]=[],previousPage='',mode:'read'|'native'|'input'='read',ready=false
   let thread:HTMLElement|null=null,readingStarted=false
-  let noteKey='',virtual=false,slideLock=false
+  let virtual=false,slideLock=false,known:string[]=[],held=false,bookStart=0
   let blockMap=new Map<string,Block>()
   let frames:{turn:Turn;offset:number;bottom:number}[]=[]
   let pending: {dir:number;keys:Set<string>;time:number}|null=null
   let pendingTarget:{key:string;time:number}|null=null
+  let pendingPage:{note:Note;time:number}|null=null,restored=false
+  const clearHighlight=()=>{if(typeof CSS!=='undefined'&&CSS.highlights)CSS.highlights.delete('folio-note-anchor')}
+  function highlightAnchor(){
+    clearHighlight()
+    sheet.querySelectorAll('.annotated').forEach(el=>el.classList.remove('annotated'))
+    const n=margin.item
+    if(!n||book.page(n)!==current||!n.anchor.quote)return
+    const rows=[...sheet.querySelectorAll<HTMLElement>('.piece')]
+    const node=rows.find(x=>x.dataset.key===n.anchor.key)??rows.find(x=>x.textContent?.includes(n.anchor.seed))
+    const body=node?.querySelector('.body')
+    if(!node||!body)return
+    node.classList.add('annotated')
+    if(!CSS.highlights||typeof Highlight==='undefined')return
+    const text=body.textContent||'',quote=n.anchor.quote.split(/\n+/)[0]
+    const part=panels[current].parts.find(f=>f.key===node.dataset.key)
+    let start=n.anchor.start-(part?.start||0)
+    if(text.slice(start,start+quote.length)!==quote)start=text.indexOf(quote)
+    if(start<0||!quote)return
+    const walker=document.createTreeWalker(body,NodeFilter.SHOW_TEXT),r=document.createRange()
+    let offset=0,at:Node|null,started=false
+    while((at=walker.nextNode())){
+      const end=offset+(at.textContent?.length||0)
+      if(!started&&start>=offset&&start<end){r.setStart(at,start-offset);started=true}
+      if(started&&start+quote.length<=end){
+        r.setEnd(at,start+quote.length-offset);CSS.highlights.set('folio-note-anchor',new Highlight(r));break
+      }
+      offset=end
+    }
+  }
   const number=(n:number)=>String(n).padStart(2,'0')
-  const ref=(i:number)=>{const p=panels[i]?.parts[0];return p?p.key+'@'+p.start:''}
+  const notesAt=(i:number)=>book.at(i).length
+  function anchorFor(selected?:PickedText):Anchor{
+    const p=panels[current],f=p?.parts.find(f=>f.key===selected?.key)||p?.parts[0]
+    const entry=frames.find(row=>row.turn.blocks.some(b=>b.key===f?.key))
+    const text=selected?.text||f?.node.querySelector('.body')?.textContent?.trim()||''
+    return {page:current,key:f?.key||'',start:(f?.start??0)+(selected?.offset??0),
+      seed:text.slice(0,34),quote:selected?.text||'',offset:entry?.offset}
+  }
+  function labelThumb(t:HTMLElement,i:number){
+    contents.decorate(t,i)
+    const count=notesAt(i)
+    if(count){
+      t.dataset.notes=String(count);t.title+=' · '+count+' 张便条';t.setAttribute('aria-label',t.title)
+    }else delete t.dataset.notes
+    t.classList.toggle('answering',!!book.active&&book.page(book.active)===i)
+  }
+  function markNotes(){
+    if(signal.aborted)return
+    memo.classList.toggle('marked',notesAt(current)>0)
+    memo.setAttribute('aria-label',notesAt(current)?'本页有 '+notesAt(current)+' 张便条':'写本页便条')
+    margin.mark(current)
+    for(const [i,t] of [...rail.children].entries())labelThumb(t as HTMLElement,i)
+    if(!map.hidden)refreshMap(false)
+  }
   function notify(text:string){
     toast.textContent=text;toast.hidden=false;clearTimeout(toastId)
     toastId=window.setTimeout(()=>toast.hidden=true,2400)
   }
   function size(){
     const gap=innerWidth<520?0:18
-    host.style.setProperty('--zoom',String(Math.min(innerWidth/393,(innerHeight-gap)/852,1.28)))
+    host.style.setProperty('--zoom',String(Math.max(.1,Math.min(innerWidth/393,(innerHeight-gap)/852,1.28))))
+    margin.resize()
   }
   function leave(){
-    life.abort();changes.disconnect();layer.close();layout.clear()
+    life.abort();changes.disconnect();writer.close();layer.close();book.store.flush();layout.clear();clearHighlight()
     for(const id of [dirty,toastId,streamTimer])clearTimeout(id)
-    frames=[];panels=[];blockMap.clear();memos.clear()
+    frames=[];panels=[];blockMap.clear();book.live.clear()
     host.remove()
     if(DEMO&&!document.getElementById('folio-reopen')){
       const entry=el('button','','重新打开页读');entry.id='folio-reopen'
@@ -90,8 +153,8 @@ function boot(){
       let t=dest.children[i] as HTMLButtonElement|undefined
       if(!t){t=el('button','thumb');t.dataset.jump=''+(i+1);t.setAttribute('aria-label','第 '+(i+1)+' 页');dest.append(t)}
       const page=panels[i]
-      contents.decorate(t,i)
-      const id=page.id+(large&&memos.has(ref(i))?'-note':'')
+      labelThumb(t,i)
+      const id=page.id+(large&&notesAt(i)>0?'-note':'')
       if(t.dataset.v!==id){
         t.dataset.v=id
         t.replaceChildren()
@@ -102,7 +165,7 @@ function boot(){
         }else t.dataset.v=''
         if(large){
           const label=el('span','thumb-caption')
-          label.append(el('b','',number(i+1)),el('span','',memos.has(ref(i))?'便条':t.title.split('  ·  ')[1]||''))
+          label.append(el('b','',number(i+1)),el('span','',notesAt(i)>0?'便条':t.title.split('  ·  ')[1]||''))
           t.append(label)
         }
       }
@@ -115,7 +178,7 @@ function boot(){
     contents.update(current)
     const p=panels[current]
     if(p){
-      if(p.id!==previousPage)mount(p,sheet)
+      if(p.id!==previousPage){mount(p,sheet);highlightAnchor()}
       sheet.dataset.page=String(current+1)
       sheet.setAttribute('aria-label','第 '+(current+1)+' 页，共 '+panels.length+' 页')
       previousPage=p.id
@@ -126,14 +189,18 @@ function boot(){
       sheet.replaceChildren(msg);sheet.removeAttribute('data-page')
     }
     name.textContent=DEMO?'从单位圆到正弦波':document.title.replace(/^(ChatGPT|OpenAI)\s*[-·–—|]\s*|\s*[-·–—|]\s*ChatGPT$/gi,'')||'当前对话'
-    const live=busy?'生成中 · 第 '+Math.max(1,panels.length)+' 页':(DEMO?'离线演示':virtual?'已载入片段 · 总览可续读':'对话阅读')
+    const live=book.active?'页边追问生成中':busy?'生成中 · 第 '+Math.max(1,panels.length)+' 页':(DEMO?'离线演示':virtual?'已载入片段 · 总览可续读':'对话阅读')
     status.textContent=busy&&!following?'回看中  ·  '+live:live
-    status.classList.toggle('live',busy)
+    status.classList.toggle('live',busy||!!book.active)
     count.replaceChildren(el('b','',p?number(current+1):'00'),el('span','',' / '+number(panels.length)))
     count.classList.toggle('live',busy&&!following)
     prev.disabled=current===0&&!virtual
     next.disabled=current+1>=panels.length&&!virtual
-    memo.classList.toggle('marked',memos.has(ref(current)))
+    askLabel.textContent=DEMO?'模拟提问':'询问 ChatGPT'
+    askTag.textContent=!p||current===panels.length-1?'继续正文':'页边追问'
+    ask.title='展开原生输入框 · '+askTag.textContent
+    memo.classList.toggle('marked',notesAt(current)>0)
+    margin.edge.style.visibility=map.hidden?'visible':'hidden';margin.mark(current);margin.refresh()
     last.title=busy?'返回生成中的第 '+panels.length+' 页':'回到已载入内容的末页'
     more.hidden=!virtual
     if(rebuild||rail.childElementCount!==panels.length)updateThumbs(rail)
@@ -148,37 +215,45 @@ function boot(){
     if(align&&!slideLock)centerRail()
   }
   function closeNote(){
-    if(!note.hidden){
-      if(noteKey&&noteText.value.trim())memos.set(noteKey,noteText.value)
-      else memos.delete(noteKey)
-      memo.classList.toggle('marked',memos.has(ref(current)));note.hidden=true
-    }
+    if(!margin.visible)return
+    margin.close();highlightAnchor();markNotes()
+  }
+  function showNote(n?:Note,selected?:PickedText){
+    if(!n&&!panels.length)return
+    following=false;closeMap();pick.reset()
+    if(n)margin.open(n);else margin.blank(anchorFor(selected))
+    markNotes();highlightAnchor()
   }
   function closeMap(){
     const open=!map.hidden
-    if(open){map.hidden=true;grid.replaceChildren();contents.clear();viewport.inert=false;footer.inert=false}
+    if(open){map.hidden=true;grid.replaceChildren();contents.clear();margin.clearList();viewport.inert=false;footer.inert=false}
     contents.tab.setAttribute('aria-expanded','false')
-    if(open)stage.focus({preventScroll:true})
+    if(open){margin.edge.style.visibility='visible';stage.focus({preventScroll:true})}
   }
   function refreshMap(align:boolean){
-    const outline=grid.hidden
-    sectionCount.textContent=outline?contents.count+' 个标题':panels.length+' 页'
-    if(outline)return contents.render(current,align)
+    const outline=!contents.directory.hidden,notes=!margin.list.hidden
+    sectionCount.textContent=notes?book.count+' 张':outline?contents.count+' 标题':panels.length+' 页'
+    if(notes)return margin.renderList(current,align)
+    if(outline){
+      const row=contents.render(current,align);contents.markNotes(notesAt);return row
+    }
     updateThumbs(grid,true)
     const active=grid.children[current] as HTMLElement|undefined
     if(align)active?.scrollIntoView({block:'center',behavior:'instant' as ScrollBehavior})
     return active
   }
-  function openMap(outline:boolean){
-    closeNote();following=false;map.hidden=false;grid.hidden=outline
+  function openMap(outline:boolean,notes=false){
+    closeNote();pick.reset();following=false;map.hidden=false;grid.hidden=outline||notes
+    margin.edge.style.visibility='hidden';margin.list.hidden=!notes; margin.tab.setAttribute('aria-pressed',String(notes))
     viewport.inert=true;footer.inert=true
     contents.switchView(outline)
+    if(notes)contents.tiles.setAttribute('aria-pressed','false')
     contents.tab.setAttribute('aria-expanded',String(outline))
     const row=refreshMap(true)
     ;(row||contents.book).focus({preventScroll:true})
   }
   function go(index:number,follow=false,align=true,keepMap=false){
-    closeNote();if(!keepMap)closeMap();following=follow
+    closeNote();pick.reset();if(!keepMap)closeMap();following=follow
     if(index<0||index>=panels.length){
       if(virtual&&panels.length){loadPart(index<0?-1:1);return}
       index=Math.max(0,Math.min(panels.length-1,index))
@@ -186,7 +261,9 @@ function boot(){
     current=index;paint(false,align)
   }
   function loadPart(dir:number){
-    if(!virtual||!thread||pending||!frames.length)return
+    if(!virtual||!thread||pending)return
+    held=false
+    if(!frames.length){thread.scrollTo({top:dir<0?0:thread.scrollHeight,behavior:'instant' as ScrollBehavior});schedule();return}
     const end=dir>0?frames[frames.length-1].bottom:frames[0].offset
     if((dir>0&&end>=thread.scrollHeight-220)||(dir<0&&end<=150)){
       notify(dir>0?'已到对话末尾':'已到对话开头');return
@@ -195,6 +272,12 @@ function boot(){
     following=false;closeMap()
     thread.scrollTo({top:Math.max(0,end+(dir>0?80:-thread.clientHeight-80)),behavior:'instant' as ScrollBehavior})
     notify(dir>0?'正在载入下一段…':'正在载入上一段…');schedule()
+  }
+  function locateNote(n:Note){
+    if(!thread||n.anchor.offset===undefined)return
+    pendingPage={note:n,time:Date.now()};following=false;held=false
+    thread.scrollTo({top:Math.max(0,n.anchor.offset+2),behavior:'instant' as ScrollBehavior})
+    schedule()
   }
   function merge(turns:Turn[],root:HTMLElement){
     const r=root.getBoundingClientRect()
@@ -215,15 +298,19 @@ function boot(){
   function sample(){
     clearTimeout(dirty)
     dirty=0
-    if(signal.aborted)return
+    if(signal.aborted||!ready)return
     if(location.pathname!==route){
       // A new chat receives its permanent URL when the first message is sent.
-      if(!route.includes('/c/')&&location.pathname.includes('/c/'))route=location.pathname
+      if(!route.includes('/c/')&&location.pathname.includes('/c/')){route=location.pathname;book.store.updateBook()}
       else {leave();return}
     }
     if(mode==='native'){
       if(layer.valid)return
       hideNative();notify('原组件已被网页更新，已返回书页')
+    }
+    if(mode==='input'&&!book.hasPending&&!book.active&&!busy){
+      if(writer.valid)return
+      hideNative();notify('输入框已由网页更新，可以重新打开')
     }
     const root=findRoot()
     const active=streaming()
@@ -232,20 +319,58 @@ function boot(){
       if(root)changes.observe(root,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['aria-checked','aria-pressed','aria-valuenow','data-state','data-is-streaming','src','hidden']})
     }
     const turns=root?readTurns(root):[]
-    const justStarted=active&&!wasStreaming
-    busy=active;wasStreaming=active
-    if(!root||!turns.length){
+    const receipt=book.receive(turns,active)
+    known=turns.map(t=>t.key)
+    if(receipt.confirmed){
+      if(mode==='input')hideNative()
+      following=receipt.confirmed.mode==='main'
+      held=!following
+      if(following)closeNote()
+      if(receipt.created)showNote(receipt.created)
+    }
+    busy=active&&!book.active
+    if(mode==='input'){
+      writer.busy(!!book.active||busy)
+      if(!writer.valid&&!book.hasPending)hideNative()
+      else return
+    }
+    let mains=turns.filter(t=>!book.hidden(t.key))
+    if(pendingPage&&Date.now()-pendingPage.time>3500){pendingPage=null;notify('网页尚未载入原页，可以先看便条文字')}
+    if(!restored&&turns.length&&!readingStarted){
+      restored=true
+      if(!mains.length&&root&&root.querySelector('[data-virtualized-turn]')){
+        const last=book.owner(turns.at(-1)!.key)
+        if(last)locateNote(last)
+      }
+    }
+    if(held&&!book.active&&!receipt.done&&mains.some(t=>t.prompt!==undefined&&!frames.some(f=>f.turn.key===t.key))&&active)held=false
+    if(book.active||receipt.done){
+      // The webpage can replace or scroll its virtual rows while answering.
+      // Keep the already mounted book and thumbnail ids completely untouched.
+      if(receipt.created||receipt.done||bookStart!==book.version){
+        markNotes();bookStart=book.version
+        status.textContent=book.active?'页边追问生成中':'页边追问已存入便条'
+        status.classList.toggle('live',!!book.active)
+      }
+      margin.refresh()
+      if(!pendingTarget&&!pending)return
+    }
+    if(held&&!pendingTarget&&!pending){
+      const existing=new Set(frames.map(f=>f.turn.key))
+      mains=mains.filter(t=>existing.has(t.key))
+      if(!virtual&&mains.length!==existing.size)return
+    }
+    if(!root||!mains.length){
+      if(root&&turns.length)virtual=!!root.querySelector('[data-virtualized-turn],[data-virtualized-turns-below]')
       if(!readingStarted)paint()
+      else if(margin.visible)margin.refresh()
       return
     }
     const anchor=panels[current]?.parts[0]
-    merge(turns,root)
+    merge(mains,root)
     const blocks=frames.flatMap(f=>f.turn.blocks)
     blockMap=new Map(blocks.map(b=>[b.key,b]))
-    if(mode==='input'&&(justStarted||(!virtual&&turns.some(t=>!inputAt.has(t.key)&&t.blocks.some(b=>b.kind==='user'))))){
-      hideNative();following=true
-    }else if(mode!=='read')return
-    panels=layout.build(blocks);contents.build(panels)
+    panels=layout.build(blocks);contents.build(panels);book.index(panels)
     const idx=(key:string,start=0)=>panels.findIndex(p=>p.parts.some(s=>s.key===key&&s.start===start))
     if(!readingStarted){
       following=busy
@@ -270,27 +395,42 @@ function boot(){
       if(b?.source.isConnected){pendingTarget=null;openBlock(b);return}
       if(Date.now()-pendingTarget.time>3400){pendingTarget=null;notify('未能定位该控件，请回原对话重新打开')}
     }
+    if(pendingPage){
+      const pos=book.page(pendingPage.note)
+      if(pos!==undefined){
+        const n=pendingPage.note
+        current=pos;pendingPage=null;paint(true);showNote(n);return
+      }
+    }
     paint(true)
   }
   function schedule(){
     if(!dirty&&!signal.aborted)dirty=window.setTimeout(sample,120)
   }
   const changes=new MutationObserver(schedule)
-  let inputAt=new Set<string>(),openedKey=''
-  function write(){
-    closeNote();closeMap();following=false;mode='input'
-    inputAt=new Set(frames.map(f=>f.turn.key))
-    stage.hidden=true;layer.writing(current+1);composer()?.focus()
+  let openedKey=''
+  function write(selected?:PickedText,threadNote?:Note){
+    if(mode!=='read')return
+    if((book.active||busy)&&selected){notify('这轮回复完成后可引用选文');return}
+    closeMap();pick.reset();following=false
+    const anchor=threadNote?{...threadNote.anchor,quote:''}:anchorFor(selected)
+    const side=!!selected||!!threadNote||current<panels.length-1
+    const excerpt=[...sheet.querySelectorAll<HTMLElement>('.piece:not(.crop)>.body')].map(n=>n.innerText.trim()).join('\n').trim()
+    if(!writer.open({anchor,mode:side&&anchor.key?'margin':'main',parent:threadNote?.type==='chat'?threadNote.id:undefined},current+1,excerpt,!!book.active||busy)){
+      notify('当前网页未提供可展开的输入框，书页已保留');return
+    }
+    mode='input'
   }
   function hideNative(){
-    mode='read';layer.close();stage.hidden=false
+    writer.close();book.cancel();mode='read';layer.close();stage.hidden=false
     const f=document.activeElement
     if(f instanceof HTMLElement&&f!==host)f.blur()
     stage.focus({preventScroll:true})
   }
   function openBlock(b:Block){
     if(mode!=='read')return
-    following=false;closeNote();closeMap()
+    following=false;closeMap()
+    if(!margin.block(b.key))closeNote()
     if(b.source.isConnected){
       if(!layer.open(b,current+1)){
         notify('此控件暂时无法在书页上展开');return
@@ -311,19 +451,34 @@ function boot(){
       case 'latest':go(Math.max(0,panels.length-1),true);break
       case 'overview':case 'overview-count':case 'grid-view':openMap(false);break
       case 'toc':case 'outline-view':openMap(true);break
+      case 'notes-view':openMap(false,true);break
       case 'close-map':closeMap();break
-      case 'note':
-        if(!panels.length)break
-        following=false;note.hidden=false;noteKey=ref(current);noteText.value=memos.get(noteKey)||''
-        noteTitle.textContent='第 '+(current+1)+' 页便条';noteText.focus();break
+      case 'note':case 'page-notes':
+        if(margin.visible)closeNote()
+        else if(panels.length)showNote(book.at(current)[0])
+        else if(book.count)openMap(false,true)
+        break
+      case 'new-note':showNote();break
+      case 'note-prev':margin.cycle(-1);highlightAnchor();break
+      case 'note-next':margin.cycle(1);highlightAnchor();break
+      case 'find-note-page':if(margin.item)locateNote(margin.item);break
+      case 'expand-note':margin.toggleSize();break
+      case 'remove-note':void margin.erase().then(ok=>{if(ok){held=false;highlightAnchor();sample();markNotes()}});break
+      case 'continue-note':if(margin.item)write(undefined,margin.item);break
+      case 'quote-ask':{const item=pick.take();if(item)write(item);break}
+      case 'quote-note':{const item=pick.take();if(item)showNote(undefined,item);break}
       case 'save':closeNote();break
       case 'ask':write();break
+      case 'ask-margin':writer.change('margin');break
+      case 'ask-main':writer.change('main');break
+      case 'insert-quote':writer.insertQuote();break
       case 'question-prev':layer.step(-1);break
       case 'question-next':layer.step(1);break
       case 'resume':{
         hideNative();sample();centerRail()
+        if(margin.visible)margin.refresh()
         if(openedKey){
-          const entry=[...sheet.querySelectorAll<HTMLElement>('[data-open]')].find(t=>t.dataset.open===openedKey)
+          const entry=[...stage.querySelectorAll<HTMLElement>('[data-open]')].find(t=>t.dataset.open===openedKey)
           entry?.focus({preventScroll:true});openedKey=''
         }
         break
@@ -337,8 +492,17 @@ function boot(){
   shadow.addEventListener('click',e=>{
     const n=e.target
     if(!(n instanceof Element))return
-    const t=n.closest<HTMLElement>('[data-act],[data-jump],[data-open],[data-section]')
+    const t=n.closest<HTMLElement>('[data-act],[data-jump],[data-open],[data-section],[data-memo]')
     if(!t||Date.now()<suppress)return
+    if(t.dataset.memo){
+      const n=book.items.get(t.dataset.memo)
+      if(n){
+        const i=book.page(n)
+        if(i!==undefined)go(i)
+        showNote(n)
+      }
+      return
+    }
     if(t.dataset.section){
       const key=t.dataset.section,entry=contents.select(key)
       if(entry){
@@ -356,14 +520,15 @@ function boot(){
     if(t.dataset.jump)go(Number(t.dataset.jump)-1)
     if(t.dataset.open){
       if(document.getSelection()?.toString())return
-      const b=blockMap.get(t.dataset.open);if(b)openBlock(b)
+      const b=margin.block(t.dataset.open)??blockMap.get(t.dataset.open);if(b)openBlock(b)
     }
   })
   let gesture:{start:number;y:number;idx:number;rail:boolean;pid:number}|null=null
   stage.addEventListener('pointerdown',e=>{
-    if(e.button!==0||!e.isPrimary||!note.hidden)return
+    if(e.button!==0||!e.isPrimary)return
     const t=e.target as Element
     if(!t.closest('.viewport,.track')||(!map.hidden&&!t.closest('.track')))return
+    if(!note.hidden)closeNote()
     gesture={start:e.clientX,y:e.clientY,idx:current,rail:!!t.closest('.track'),pid:e.pointerId}
   })
   stage.addEventListener('pointermove',e=>{
@@ -392,7 +557,7 @@ function boot(){
   stage.addEventListener('pointercancel',finish)
   let lastWheel=0
   stage.addEventListener('wheel',e=>{
-    if(!note.hidden||e.ctrlKey||(!map.hidden&&!(e.target as Element).closest('.track')))return
+    if(e.ctrlKey||(!map.hidden&&!(e.target as Element).closest('.track'))||note.contains(e.target as Node))return
     e.preventDefault()
     const d=Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY
     if(Math.abs(d)<2)return
@@ -404,11 +569,11 @@ function boot(){
   window.addEventListener('keydown',e=>{
     if(e.defaultPrevented||e.ctrlKey||e.metaKey||e.altKey||e.isComposing)return
     if(mode!=='read'){
-      if(mode==='native')layer.keyboard(e)
+      layer.keyboard(e)
       return
     }
     if(e.key==='Tab'){
-      const layer=!note.hidden?note:phone
+      const layer=!note.hidden?note:!pick.bar.hidden?pick.bar:phone
       const controls=[...layer.querySelectorAll<HTMLElement>('textarea,input,button:not(:disabled),[tabindex="0"]')].filter(n=>
         !n.closest('[hidden],[inert]')&&(!rail.contains(n)||n.getAttribute('aria-current')==='true'))
       const it=controls.findIndex(n=>n===shadow.activeElement)
@@ -419,7 +584,7 @@ function boot(){
     }
     if(!note.hidden){if(e.key==='Escape')closeNote();e.stopPropagation();return}
     const k=e.key
-    if(k==='Escape'){if(!map.hidden&&contents.filter.value){contents.filter.value='';refreshMap(true)}else if(!map.hidden)closeMap();else leave()}
+    if(k==='Escape'){if(!pick.bar.hidden)pick.take();else if(!map.hidden&&contents.filter.value){contents.filter.value='';refreshMap(true)}else if(!map.hidden)closeMap();else leave()}
     else if(!map.hidden){
       if(shadow.activeElement===contents.filter&&k==='Enter'){
         contents.list.querySelector<HTMLElement>('[data-section]')?.click()
@@ -441,7 +606,7 @@ function boot(){
   host.addEventListener(CLOSE,leave,{once:true})
   function watch(){
     if(signal.aborted)return
-    if(location.pathname!==route||!thread?.isConnected||pending||pendingTarget||mode==='input'||busy!==streaming())schedule()
+    if(location.pathname!==route||!thread?.isConnected||pending||pendingPage||pendingTarget||book.tracking||(mode==='input'&&!writer.valid)||busy!==streaming())schedule()
     if(mode==='native'&&!layer.valid)schedule()
     streamTimer=window.setTimeout(watch,475)
   }
@@ -449,6 +614,11 @@ function boot(){
   stage.setAttribute('role','dialog')
   stage.setAttribute('aria-label','页读')
   stage.setAttribute('aria-modal','true')
-  size();sample();watch();stage.focus({preventScroll:true})
+  window.addEventListener('pagehide',()=>book.store.flush(),{signal})
+  size()
+  void book.load().then(()=>{
+    if(signal.aborted)return
+    ready=true;sample();watch();stage.focus({preventScroll:true})
+  })
 }
 boot()

@@ -12,13 +12,14 @@ export interface Block {
   diagram?: 'flow'|'illustration'|'grid'
   quiz?: {card:HTMLElement; questions:HTMLElement[]; index:number}
 }
-export interface Turn { key: string; blocks: Block[]; node: HTMLElement }
+export interface Turn { key: string; blocks: Block[]; node: HTMLElement; prompt?:string; reply:Block[]; combined:boolean }
 
 const USER = [
   '[data-message-author-role="user"]', '[data-turn="user"]', '[data-turn-user]', '[data-turn-request]',
   '[data-testid="user-message"]', '[data-testid="user-message-content"]',
   '[data-chatgpt-user-message]', '[data-user-message]', '.user-message-bubble-color',
 ].join(',')
+const PROMPT=USER+',[data-user-message-bubble],[data-accepted-prompt-id]'
 const ASSISTANT = [
   '[data-message-author-role="assistant"]', '[data-turn="assistant"]', '[data-turn-response]',
   '[data-final-response]', '[data-chatgpt-assistant-response]', '[data-local-conversation-final-assistant]',
@@ -33,6 +34,7 @@ const TURN = [SHELL, USER, ASSISTANT, BODY].join(',')
 const HIDDEN = '[hidden],[aria-hidden="true"],.sr-only,.visually-hidden,#folio-root,[data-folio-gap]'
 const IGNORE = [
   HIDDEN, 'script', 'style', 'noscript', 'template', 'nav', '#prompt-textarea', '[role="toolbar"]',
+  '[data-chatgpt-composer]','form[data-composer-placement]','form:has(.ProseMirror[role="textbox"])',
   '[data-message-actions]', '[data-turn-actions]', '[data-testid*="turn-action"]',
   '[data-testid*="message-actions"]', '[data-testid*="copy-code"]', '[data-testid="composer"]',
   'button[data-testid*="copy"]', 'button[aria-label="Copy" i]', 'button[aria-label="复制"]',
@@ -118,14 +120,25 @@ export function streaming(): boolean {
 }
 
 export function composer(): HTMLElement | null {
-  return locate('#prompt-textarea', '[data-testid="prompt-textarea"]',
+  return locate('form[data-chatgpt-composer] .ProseMirror[contenteditable="true"]','#prompt-textarea', '[data-testid="prompt-textarea"]',
     '.ProseMirror[contenteditable="true"]', 'form [contenteditable="true"][role="textbox"]',
     'form textarea[name="prompt-textarea"],main form textarea')
+}
+
+export function composerForm(editor:HTMLElement):HTMLElement|null{
+  const owner=editor.closest<HTMLElement>('form,[data-chatgpt-composer],[data-testid="composer"]')||
+    editor.closest<HTMLElement>('[data-composer-placement],[data-type="unified-composer"]')
+  if(!owner||owner.querySelector('[data-virtualized-turn],[data-turn-response],[data-message-author-role]'))return null
+  return owner
 }
 
 const anonymous = new WeakMap<HTMLElement, string>()
 let sequence = 0
 function identity(node: HTMLElement): string {
+  const accepted=node.getAttribute('data-accepted-prompt-id')||node.querySelector('[data-accepted-prompt-id]')?.getAttribute('data-accepted-prompt-id')
+  if(accepted)return 'accepted:'+accepted
+  const pairedKey=node.getAttribute('data-turn-key')||node.querySelector('[data-turn-key]')?.getAttribute('data-turn-key')
+  if(node.matches('[data-virtualized-turn]')&&pairedKey)return 'pair:'+pairedKey
   for (const attr of ['data-message-id', 'data-turn-id', 'data-dil-source-message-id']) {
     const id = node.getAttribute(attr) || node.querySelector('[' + attr + ']')?.getAttribute(attr)
     if (id) return (attr === 'data-turn-id' ? 'turn:' : 'message:') + id
@@ -308,7 +321,12 @@ export function readTurns(root: HTMLElement): Turn[] {
     if (!blocks.length) continue
     if (matches.some(t => t.blocks.length === blocks.length &&
       t.blocks[0].kind === blocks[0].kind && t.node.isEqualNode(node))) continue
-    const turn = { key, blocks, node }
+    const promptNode=node.matches(PROMPT)?node:node.querySelector<HTMLElement>(PROMPT)
+    const bubble=promptNode?.querySelector<HTMLElement>('[data-user-message-bubble] .whitespace-pre-wrap,.whitespace-pre-wrap')||promptNode
+    const prompt=bubble?(bubble.innerText||bubble.textContent||'').trim():undefined
+    const reply=blocks.filter(b=>!b.source.closest(PROMPT)&&b.kind!=='user')
+    const combined=!!promptNode&&(node.matches('[data-virtualized-turn]')||!!node.querySelector(ASSISTANT)||!!reply.length)
+    const turn:Turn = { key, blocks, node, prompt, reply, combined }
     matches.push(turn)
     seen.set(id, matches)
     turns.push(turn)
