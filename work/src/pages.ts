@@ -2,7 +2,7 @@ import {makeBlock, markAsOpen, stamp} from './render'
 import {cue} from './fork'
 import type {Block} from './source'
 
-export const CAP=652, GAP=14
+export const CAP=736, GAP=14
 export type Fragment={key:string,node:HTMLElement,height:number,start:number,version:number}
 export type Page={parts:Fragment[],used:number,id:string}
 export type CardHeight=[string,number]
@@ -11,6 +11,9 @@ const clone=(node:HTMLElement)=>node.cloneNode(true) as HTMLElement
 // Measurement is independent of viewport zoom. Use a shadow-tree layout box at
 // the fixed line width even while the page rail or the native controls are open.
 export class Layout{
+  private limit=CAP
+  get height(){return this.limit}
+  edition(height?:number){if(!this.cache.size)this.limit=height===652?652:CAP}
   private cache=new Map<string,Cached>()
   private heights=new Map<string,number>()
   private provisional=new Set<string>()
@@ -21,7 +24,7 @@ export class Layout{
   prime(rows?:CardHeight[]){
     if(!Array.isArray(rows))return
     for(const row of rows.slice(0,192))if(Array.isArray(row)&&typeof row[0]==='string'&&
-      Number.isInteger(row[1])&&row[1]>0&&row[1]<=CAP)this.heights.set(row[0],row[1])
+      Number.isInteger(row[1])&&row[1]>0&&row[1]<=this.limit)this.heights.set(row[0],row[1])
   }
   footprints():CardHeight[]{
     const rows:CardHeight[]=[]
@@ -51,23 +54,23 @@ export class Layout{
       if(item)item.pinned=true
     }
   }
-  private height(node:HTMLElement){
+  private measureHeight(node:HTMLElement){
     this.bench.replaceChildren(node)
     return node.offsetHeight+1
   }
-  private cut(block:Block,node:HTMLElement,old:Cached|undefined,limit=CAP):Fragment[]{
+  private cut(block:Block,node:HTMLElement,old:Cached|undefined,limit=this.limit):Fragment[]{
     const version=++this.version
     const part=(n:HTMLElement,height:number,start=0):Fragment=>({node:n,key:block.key,version,start,height})
-    const total=this.height(node)
+    const total=this.measureHeight(node)
     if(node.hasAttribute('data-open')&&(block.quiz||!['text','user','list','quote','title'].includes(block.kind)||node.querySelector('img,video,canvas,iframe'))){
       // A revealed answer cannot push later pages down. The full, variable-height
       // card is always available on the original surface, including feedback.
       const reserve=block.kind==='question'?268:block.kind==='card'?this.heights.get(cue(block.key))||0:0
-      if(block.kind==='card'&&limit===CAP){
+      if(block.kind==='card'&&limit===this.limit){
         if(reserve>total)this.provisional.add(block.key)
         else this.provisional.delete(block.key)
       }
-      const fixed=(old?.pinned&&old.kind===block.kind?old.parts[0].height:undefined)??Math.min(CAP,Math.max(total,reserve))
+      const fixed=(old?.pinned&&old.kind===block.kind?old.parts[0].height:undefined)??Math.min(this.limit,Math.max(total,reserve))
       const h=Math.min(limit,fixed)
       node.style.height=h+'px'
       if(total>h+1)node.classList.add('crop')
@@ -105,8 +108,8 @@ export class Layout{
         if(mid===offsets.length-1)r.setEnd(body,body.childNodes.length);else r.setEnd(...boundary(offsets[mid],true))
         const f=clone(node)
         f.querySelector('.body')!.replaceChildren(r.cloneContents())
-        const h=this.height(f)
-        if(h<=(start?CAP:limit)){chosen=part(f,h,offsets[start]);best=mid;lo=mid+1}else hi=mid-1
+        const h=this.measureHeight(f)
+        if(h<=(start?this.limit:limit)){chosen=part(f,h,offsets[start]);best=mid;lo=mid+1}else hi=mid-1
       }
       if(!chosen){
         markAsOpen(node,block);node.classList.add('crop');node.style.height=limit+'px'
@@ -126,8 +129,8 @@ export class Layout{
           if(!start)r.setStart(body,0);else r.setStart(...boundary(offsets[start],true))
           r.setEnd(...boundary(offsets[stop],true))
           const f=clone(node);f.querySelector('.body')!.replaceChildren(r.cloneContents())
-          const h=this.height(f)
-          if(h<=(start?CAP:limit)){chosen=part(f,h,offsets[start]);best=stop}
+          const h=this.measureHeight(f)
+          if(h<=(start?this.limit:limit)){chosen=part(f,h,offsets[start]);best=stop}
         }
       }
       result.push(chosen);start=best
@@ -156,8 +159,8 @@ export class Layout{
       pages.push({parts:group,used:h,id:group.map(p=>p.version+'-'+p.start+'-'+p.height).join('_')})
       group=[];h=0
     }
-    function add(p:Fragment){
-      if(group.length&&h+GAP+p.height>CAP)finish()
+    const add=(p:Fragment)=>{
+      if(group.length&&h+GAP+p.height>this.limit)finish()
       h+=p.height+(group.length?GAP:0);group.push(p)
     }
     const lead=(i:number)=>['title','quiz'].includes(blocks[i]?.kind)&&entries[i].parts.length===1
@@ -171,7 +174,7 @@ export class Layout{
       while(j<blocks.length&&lead(j)){
         if(j>i&&blocks[j].startsPrompt)break
         const n=entries[j].parts[0].height
-        if(j!==i&&head+GAP+n>CAP-110)break
+        if(j!==i&&head+GAP+n>this.limit-110)break
         head+=(head?GAP:0)+n;j++
       }
       const hasBody=j<blocks.length&&!lead(j)&&!blocks[j].startsPrompt&&blocks[j].kind!=='user'
@@ -179,11 +182,11 @@ export class Layout{
       const height=head+(hasBody?GAP+body:0)
       const onlyPrompt=group.length>0&&group.every(f=>f.node.classList.contains('user'))
       const major=b.level===1&&!onlyPrompt
-      const section=b.level===2&&h>=CAP*.58
-      if(group.length&&(major||section||h+GAP+height>CAP))finish()
+      const section=b.level===2&&h>=this.limit*.58
+      if(group.length&&(major||section||h+GAP+height>this.limit))finish()
       for(let k=i;k<j;k++)add(entries[k].parts[0])
       if(hasBody){
-        const entry=entries[j],room=CAP-h-GAP
+        const entry=entries[j],room=this.limit-h-GAP
         let parts=entry.parts
         if(room>=90&&body>room){
           if(!entry.variant||entry.variant.limit!==room){

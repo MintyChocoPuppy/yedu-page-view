@@ -1,6 +1,6 @@
 import {chromium} from 'playwright'
 import assert from 'node:assert/strict'
-import {output} from './paths.mjs'
+import {output,hitControl} from './paths.mjs'
 const browser=await chromium.launch({headless:true})
 const tests=async()=>{
   const context=await browser.newContext({viewport:{width:1234,height:818},offline:true})
@@ -10,7 +10,7 @@ const tests=async()=>{
   const r=page.locator('#folio-root')
   const body=r.locator('.folio-page')
   const panel=r.locator('.margin:not([hidden])')
-  const press=action=>r.locator('[data-act="'+action+'"]').click()
+  const press=action=>hitControl(r,action)
   const ed=page.locator('#prompt-textarea')
   const form=page.locator('#demo-form')
   const ready=()=>body.locator('.piece').first().waitFor({state:'attached'})
@@ -61,7 +61,7 @@ const tests=async()=>{
     await r.locator('.outline-item').filter({hasText:'一、基础概念'}).click()
     const before=await contents()
     const original=await body.getAttribute('data-page')
-    await press('ask')
+    await press('page-ask')
     await press('insert-quote')
     assert.ok((await ed.inputValue()).includes('本页引用的正文'))
     assert(!(await ed.inputValue()).includes('其他文字'))
@@ -74,7 +74,7 @@ const tests=async()=>{
     assert.equal(await panel.locator('.note-answer .piece').count(),1)
     assert.deepEqual(await contents(),before)
     await press('save')
-    await press('ask')
+    await press('page-ask')
     await form.locator('[data-testid=stop-button]').click()
     await press('resume')
     await r.locator('.track .answering').waitFor({state:'detached'})

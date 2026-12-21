@@ -1,7 +1,7 @@
 import {chromium} from 'playwright'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
-import {output} from './paths.mjs'
+import {output,hitControl} from './paths.mjs'
 const bundle=await readFile(new URL('页读-Chrome/reader.js',output),'utf8')
 const browser=await chromium.launch({headless:true})
 const text='甲段，第一行的内容。乙段❄️，汉字不会分开。🧑‍⚕️🌿'.repeat(70)
@@ -35,7 +35,7 @@ try{
   const inject=()=>page.addScriptTag({content:bundle})
   await inject()
   const host=page.locator('#folio-root')
-  const act=key=>host.locator('[data-act="'+key+'"]').click()
+  const act=key=>hitControl(host,key)
   const book=host.locator('.folio-page')
   const row=host.locator('.outline-item')
   const rail=host.locator('.track .thumb')
@@ -88,6 +88,7 @@ try{
   await act('close-map')
   await act('home')
   await act('toc')
+  await act('strip')
   await rail.nth(4).hover()
   await page.mouse.down()
   await rail.nth(1).hover({force:true})

@@ -4,7 +4,7 @@ import {mkdtemp,readFile,rm} from 'node:fs/promises'
 import {resolve,dirname} from 'node:path'
 import vm from 'node:vm'
 import {fileURLToPath} from 'node:url'
-import {output} from './paths.mjs'
+import {output,hitControl} from './paths.mjs'
 const ext=fileURLToPath(new URL('页读-Chrome',output))
 const manifest=JSON.parse(await readFile(resolve(ext,'manifest.json'),'utf8'))
 assert.deepEqual(manifest.permissions,['activeTab','scripting'])
@@ -40,7 +40,7 @@ await ctx.route('**/*',route=>{
 await page.goto('https://chatgpt.com/c/fictional-fixture',{waitUntil:'domcontentloaded'})
 page.setDefaultTimeout(4000)
 const shell=page.locator('#folio-root')
-const hit=async name=>shell.locator('[data-act='+name+']').click()
+const hit=name=>hitControl(shell,name)
 const cur=async()=>Number(await shell.locator('.folio-page').getAttribute('data-page'))
 const injection=async()=>page.addScriptTag({content:bundle})
 await page.keyboard.press('Alt+Shift+b')
@@ -65,6 +65,7 @@ const swiping=async (from,to)=>{
  await to.hover({force:true})
  await page.mouse.up()
 }
+await shell.locator('.phone .page-number').click()
 await swiping(shell.locator('.track [data-jump="5"]'),shell.locator('.track [data-jump="2"]'))
 assert.ok(await cur()>=3)
 await page.keyboard.press('Home')

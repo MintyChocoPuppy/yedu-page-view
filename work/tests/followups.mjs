@@ -1,6 +1,6 @@
 import {chromium} from 'playwright'
 import assert from 'node:assert/strict'
-import {output} from './paths.mjs'
+import {output,hitControl} from './paths.mjs'
 
 const demo=new URL('翻页学习·本地演示.html',output)
 const browser=await chromium.launch({headless:true})
@@ -17,7 +17,7 @@ async function run(width,mobile){
   const native=p.locator('#demo-form')
   const editor=p.locator('#prompt-textarea')
   const button=action=>host.locator('[data-act="'+action+'"]')
-  const click=action=>button(action).click()
+  const click=action=>hitControl(host,action)
   const current=async()=>Number(await sheet.getAttribute('data-page'))
   const count=()=>host.locator('.track>.thumb').count()
   const pages=()=>host.locator('.track>.thumb').evaluateAll(thumbs=>thumbs.map(t=>[t.getAttribute('data-v'),[...t.querySelectorAll('.piece')].map(n=>n.dataset.key)]))
@@ -45,7 +45,7 @@ async function run(width,mobile){
     const identity=await native.evaluateHandle(el=>({el,editor:el.querySelector('textarea'),parent:el.parentNode}))
     const preserved=async()=>assert(await identity.evaluate(({el,editor,parent})=>el===document.querySelector('#demo-form')&&editor===el.querySelector('textarea')&&el.parentNode===parent))
     await click('home')
-    await click('ask');await mode('margin')
+    await click('page-ask');await mode('margin')
     await editor.fill('尚未发送的草稿')
     await click('ask-main');await mode('main')
     assert.equal(await editor.inputValue(),'尚未发送的草稿')

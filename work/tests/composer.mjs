@@ -3,7 +3,7 @@ import {chromium} from 'playwright'
 import {mkdtemp,readFile,writeFile,copyFile,mkdir,rm} from 'node:fs/promises'
 import {join,resolve,dirname} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {output} from './paths.mjs'
+import {output,hitControl} from './paths.mjs'
 
 // This disposable browser only ever sees locally generated HTML. The fixture
 // manifest adds a single synthetic path so the exact release bundle runs in
@@ -56,7 +56,7 @@ try{
   const host=p.locator('#folio-root'),book=host.locator('.folio-page')
   const ed=p.locator('form .ProseMirror')
   const owner=p.locator('form[data-chatgpt-composer]')
-  const click=action=>host.locator('[data-act="'+action+'"]').click()
+  const click=action=>hitControl(host,action)
   const cur=()=>book.getAttribute('data-page')
   const pages=()=>host.locator('.track .thumb').evaluateAll(ns=>ns.map(n=>n.querySelector('.mini-page')?.textContent||''))
   const ready=()=>book.locator('.piece').first().waitFor({state:'attached'})
@@ -88,12 +88,18 @@ try{
   await click('cancel-branch')
   assert.deepEqual(await vault(),[])
   const parentText=await book.textContent()
-  await click('ask')
+  await click('page-ask')
   await click('fork-main')
   assert.equal(await owner.evaluate(n=>n.matches(':popover-open')),true)
   await same()
   assert.equal(await ed.innerText(),'先不要发送的临时输入稿')
-  await click('ask-margin')
+  assert.equal(await host.locator('[data-act=ask-margin]').count(),0)
+  await click('resume')
+  await click('ask')
+  assert.equal(await owner.evaluate(n=>n.matches(':popover-open')),true)
+  assert.equal(await host.locator('.ask-info').getAttribute('data-mode'),'main')
+  await click('resume')
+  await click('page-ask')
   assert.equal(await owner.getAttribute('popover'),null)
   await click('cancel-branch')
   assert.equal(await ed.innerText(),'先不要发送的临时输入稿')
@@ -104,7 +110,7 @@ try{
     child.setDefaultTimeout(5800)
     child.on('pageerror',e=>errors.push(e.message))
     const root=child.locator('#folio-root')
-    const action=a=>root.locator('[data-act="'+a+'"]').click()
+    const action=a=>hitControl(root,a)
     const editor=child.locator('form .ProseMirror')
     const native=child.locator('form[data-chatgpt-composer]')
     const side=root.locator('.branch-sheet')
@@ -120,7 +126,7 @@ try{
     const waitText=async v=>{
       await side.locator('.note-answer').filter({hasText:v}).first().waitFor()
       await child.locator('[data-talvt-turn-state=in_progress]').waitFor({state:'detached'})
-      await side.locator('.note-state').filter({hasText:'独立聊天'}).waitFor()
+      await side.locator('.note-state').filter({hasText:'独立聊天'}).waitFor({state:'attached'})
       await identity()
     }
     return {child,root,action,editor,native,side,identity,waitText}
@@ -165,7 +171,7 @@ try{
   log('linked a native menu branch with changed IDs, original editor and menu, selected quotation, independent drafts, exact frozen paper and active widget')
   await a.action('expand-note')
   const small=a.root.locator('.leaf')
-  const control=key=>small.locator('[data-leaf="'+key+'"]').first().click()
+  const control=key=>hitControl(a.root,key,true)
   const where=()=>small.locator('.folio-page').getAttribute('data-page')
   const total=await small.locator('.track>.thumb').count()
   assert(total>=3)
@@ -198,7 +204,7 @@ try{
   await a.side.locator('[data-act=branch-home]').click()
   await host.locator('.note-question').nth(1).waitFor()
   await click('save')
-  await click('ask')
+  await click('page-ask')
   const b=await newChild()
   assert.notEqual(a.child.url(),b.child.url())
   assert.equal((await b.editor.innerText()).trim(),'')

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {chromium} from 'playwright'
-import {output} from './paths.mjs'
+import {output,hitControl} from './paths.mjs'
 
 // Synthetic turns only. Deliver the echo explicitly so returning before the
 // site accepts the user message is deterministic, even on slow machines.
@@ -12,7 +12,7 @@ async function exercise(variant){
     page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(3300)
     const r=page.locator('#folio-root'),sheet=r.locator('.folio-page'),form=page.locator('#demo-form')
     const editor=form.locator('textarea'),side=r.locator('.sheet:not([hidden])[data-type=chat]')
-    const click=a=>r.locator('[data-act="'+a+'"]').click()
+    const click=a=>hitControl(r,a)
     const pages=()=>r.locator('.track>.thumb').evaluateAll(ns=>ns.map(n=>n.querySelector('.mini-page').textContent))
     const ready=()=>sheet.locator('.piece').first().waitFor({state:'attached'})
     const open=async()=>{await page.locator('#folio-reopen').click();await ready()}
@@ -56,13 +56,13 @@ async function exercise(variant){
     await open();await click('toc')
     await r.locator('.outline-item').filter({hasText:'一、原文'}).click()
     const original=await pages(),where=await sheet.getAttribute('data-page')
-    await click('ask')
+    await click('page-ask')
     // IME editing and closing an unsent draft must create no local entry.
     await editor.fill('尚未发送')
     await editor.evaluate(n=>n.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',isComposing:true,bubbles:true})))
     await click('resume')
     assert.deepEqual(await records(),[])
-    await click('ask')
+    await click('page-ask')
     assert.equal(await editor.inputValue(),'尚未发送')
     assert.equal(await r.locator('[data-act=ask-margin]').getAttribute('aria-pressed'),'true')
     await editor.fill('这部分可以展开吗？');await form.locator('button').click()

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 
-import {output} from './paths.mjs';
+import {output,hitControl} from './paths.mjs';
 const demo = new URL('翻页学习·本地演示.html', output);
 const browser = await chromium.launch({ headless: true });
 
@@ -21,7 +21,7 @@ async function exercise(width, height, mobile) {
 
   const reader = page.locator('#folio-root');
   const sheet = reader.locator('.folio-page[data-page]');
-  const act = name => reader.locator(`[data-act="${name}"]`).click();
+  const act=name=>hitControl(reader,name);
   const number = async () => Number(await sheet.getAttribute('data-page'));
   const at = async n => {
     await reader.locator(`.folio-page[data-page="${n}"]`).waitFor({ state: 'attached' });
@@ -45,10 +45,11 @@ async function exercise(width, height, mobile) {
     await act('latest');
     const last = await number();
     assert.ok(last >= 3, '演示应包含至少三页');
-    await reader.locator('[data-jump="1"]').first().click();
+    await reader.locator('.phone .page-number').click();
+    await reader.locator('.track [data-jump="1"]').click();
     await at(1);
     await act('overview');
-    await reader.locator('[data-jump="2"]').last().click();
+    await reader.locator('.collection [data-jump="2"]').click();
     await at(2);
     log(`共 ${last} 页，首页、前后翻页、末页、缩略图和总览跳转通过`);
 

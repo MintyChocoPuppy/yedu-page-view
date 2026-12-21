@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
 import { build } from 'esbuild'
 
-import {output} from './paths.mjs'
+import {output,hitControl} from './paths.mjs'
 const packed = new URL('页读-Chrome/reader.js', output)
 const fromFile = existsSync(packed) && !process.argv.includes('--source')
 const reader = fromFile ? readFileSync(packed, 'utf8') : (await build({
@@ -86,7 +86,7 @@ async function run(reuse) {
   const host = page.locator('#folio-root')
   const turn = page.locator('[data-virtualized-turn]')
   const sheet = host.locator('.folio-page')
-  const act = action => host.locator('[data-act="' + action + '"]').click()
+  const act=action=>hitControl(host,action)
   const jump = async n => {
     await act('overview')
     assert.deepEqual(await host.locator('.collection .thumb .user').allTextContents(),

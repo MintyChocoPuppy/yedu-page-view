@@ -1,3 +1,4 @@
+import {FloatingNote} from './floating'
 import {renderArchive,shapeStamp} from './archive'
 import css from './reader.css'
 import {btn,el,makeBlock,stamp} from './render'
@@ -25,11 +26,10 @@ export function openRoom(data:{item:Note;preview?:Paper;show:string;target?:Dest
   bar.append(btn('branch-home','返回原书页','ic','resume'),heading,btn('room-exit','查看原生分支聊天','ic','exit'))
   const screen=el('div','viewport'),sheet=el('article','folio-page')
   screen.append(sheet)
-  const rail=el('div','track'),nav=el('nav','navigator'),chapter=el('span','toc-chip',ref.chapter||'原书页')
-  const count=el('span','summary'),footer=el('div','composer')
-  const home=btn('branch-home','回到原书页','flat','resume'),edit=btn('branch-ask','继续在分支提问','leaf-ask','ask')
-  home.append('回到正文');edit.append('继续追问')
-  footer.append(home,edit);nav.append(chapter,count);phone.append(bar,screen,nav,rail,footer)
+  const rail=el('div','track'),peers=el('div','spread-layer backdrop-neighbors')
+  const number=el('span','page-number')
+  peers.inert=true
+  phone.append(screen,number);phone.classList.add('reading-focus')
   const panel=el('aside','sheet margin branch-sheet')
   panel.dataset.type='chat';panel.dataset.noteId=n.id;panel.setAttribute('aria-label','独立分支便条')
   const head=el('div','sheet-top'),label=el('b','','独立分支')
@@ -44,7 +44,8 @@ export function openRoom(data:{item:Note;preview?:Paper;show:string;target?:Dest
   stage.tabIndex=-1;stage.setAttribute('role','dialog');stage.setAttribute('aria-label','书页与独立分支')
   const notice=el('div','notice room-notice');notice.hidden=true
   const bench=el('div','measure')
-  stage.append(phone,panel,notice)
+  stage.append(phone,peers,bar,panel,notice)
+  const floating=new FloatingNote(panel,head,()=>{void goHome()})
   shadow.append(el('style','',css),stage,bench);document.body.append(host)
   const life=new AbortController(),signal=life.signal
   let parentTab=data.parentTab
@@ -74,14 +75,36 @@ export function openRoom(data:{item:Note;preview?:Paper;show:string;target?:Dest
     toast=window.setTimeout(()=>notice.hidden=true,3400)
   }
   function size(){
-    const {zoom}=geometry()
+    const {zoom,columns,step}=geometry()
     host.style.setProperty('--zoom',String(zoom))
-    panel.classList.toggle('compact',innerWidth/2-196.5*zoom<318)
+    const total=preview?Math.min(10000,preview.total):1
+    const shown=Math.min(total,columns)
+    const first=preview?Math.max(0,Math.min(total-shown,pageNo-1-(preview.slot??Math.floor((shown-1)/2)))):0
+    const shift=preview?(pageNo-1-first-(shown-1)/2)*step:0
+    const room=innerWidth/2+Math.abs(shift)-196.5*zoom
+    stage.style.setProperty('--focus-x',shift+'px')
+    stage.style.setProperty('--note-room',room+'px')
+    stage.dataset.side=shift>0?'left':'right'
+    stage.dataset.columns=String(columns);stage.dataset.height=String(preview?.height??736)
+    floating.resize(room)
+    peers.replaceChildren()
+    for(let i=first;i<first+shown&&preview;i++){
+      if(i===pageNo-1)continue
+      const mini=rail.children[i]?.firstElementChild
+      if(!mini)continue
+      const cell=el('article','spread-page'),body=mini.cloneNode(true) as HTMLElement
+      cell.style.left='calc(50% + '+(shift+(i-pageNo+1)*step)+'px)'
+      body.className='preview-page'
+      const view=el('div','viewport');view.append(body)
+      cell.append(view,el('span','page-number',String(i+1).padStart(2,'0')))
+      cell.dataset.neighbor=String(i+1)
+      peers.append(cell)
+    }
   }
   function paper(){
     if(preview){
       pageNo=preview.number
-      title.textContent=preview.name;chapter.textContent=preview.chapter
+      title.textContent=preview.name
       restorePaper(preview,sheet,rail);originContent=true
     }else if(!originContent&&history.origin){
       const turn=history.origin
@@ -101,11 +124,12 @@ export function openRoom(data:{item:Note;preview?:Paper;show:string;target?:Dest
       sheet.replaceChildren(message)
     }
     sheet.dataset.page=String(pageNo);sheet.setAttribute('aria-label','原书第 '+pageNo+' 页')
-    count.textContent=String(pageNo).padStart(2,'0')+' / '+(preview?.total||ref.pages)
+    number.textContent=String(pageNo).padStart(2,'0');size()
     sub.textContent='正文 · 第 '+pageNo+' 页'
   }
   function updateStatus(){
-    label.textContent='分支便条 · '+(n.exchanges.length?n.exchanges.length+' 轮':'待提问')
+    label.textContent='第 '+pageNo+' 页 · 追问'
+    status.hidden=!draftPath(path)&&!history.savingFailed&&!history.active&&!history.waiting
     status.textContent=draftPath(path)?'首次发送后保存便条。发送前请勿刷新或关闭此页。':
       history.savingFailed?'本机保存失败，可在原生分支中继续查看。':
       history.active?'分支回复生成中，正文页码不变。':
@@ -174,7 +198,7 @@ export function openRoom(data:{item:Note;preview?:Paper;show:string;target?:Dest
   }
   function activate(show:string,next?:Paper,at?:Destination){
     if(mode!=='read')resume()
-    if(next){preview=next;paper()}
+    if(next){preview=next;floating.reset();paper()}
     target=undefined
     if(show==='full'){
       if(!leaf.active)leaf.open(n,pageNo)

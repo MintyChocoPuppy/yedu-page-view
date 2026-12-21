@@ -48,7 +48,8 @@ export class Composer{
       this.main.setAttribute('aria-label',this.main.title)
       this.margin.setAttribute('aria-label','在此独立分支继续追问')
     }
-    this.tabs.append(this.margin,this.main)
+    if(branch||DEMO)this.tabs.append(this.margin,this.main)
+    else this.tabs.hidden=true
     this.insert.append('追加引用')
     this.info.append(this.hint,this.insert)
   }
@@ -142,12 +143,12 @@ export class Composer{
   }
 }
 
-export type PickedText={key:string;text:string;offset:number}
+export type PickedText={key:string;text:string;offset:number;page:number}
 export class SelectionTools{
   readonly bar=el('div','selection-tools')
   private picked?:PickedText
   private raf=0
-  constructor(private shadow:ShadowRoot,private body:HTMLElement,private allowed:()=>boolean,signal:AbortSignal){
+  constructor(private shadow:ShadowRoot,private body:HTMLElement,private allowed:()=>boolean,signal:AbortSignal,private focus:(page?:number)=>void){
     const ask=btn('quote-ask','引用选中的文字追问','pick-action','ask')
     const note=btn('quote-note','给选中文字写便条','pick-action','note')
     ask.append('选文追问');note.append('写便条')
@@ -173,12 +174,16 @@ export class SelectionTools{
     if(!this.body.contains(r.startContainer)||!this.body.contains(r.endContainer)){this.reset();return}
     const el=r.startContainer instanceof Element?r.startContainer:r.startContainer.parentElement
     const piece=el?.closest<HTMLElement>('.piece')
+    const book=piece?.closest<HTMLElement>('.folio-page,.preview-page')
+    if(!book?.dataset.page||!book.contains(r.endContainer)||book.closest('.leaf,.map,.sheet,.track')){this.reset();return}
+    const page=Number(book.dataset.page)-1
     const body=piece?.querySelector('.body')
     const text=s.toString().trim()
     if(!piece?.dataset.key||!body||!body.contains(r.startContainer)||!text){this.reset();return}
     const prefix=document.createRange()
     prefix.selectNodeContents(body);prefix.setEnd(r.startContainer,r.startOffset)
-    this.picked={key:piece.dataset.key,text,offset:prefix.toString().length}
+    this.picked={key:piece.dataset.key,text,offset:prefix.toString().length,page}
+    this.focus(page)
     const box=r.getBoundingClientRect()
     const left=Math.max(104,Math.min(innerWidth-104,box.left+box.width/2))
     const top=box.top>=60?box.top-50:Math.min(innerHeight-50,box.bottom+8)
@@ -190,5 +195,5 @@ export class SelectionTools{
     if(value)this.selection()?.removeAllRanges()
     this.reset();return value
   }
-  reset(){this.picked=undefined;this.bar.hidden=true}
+  reset(){if(this.picked)this.focus();this.picked=undefined;this.bar.hidden=true}
 }

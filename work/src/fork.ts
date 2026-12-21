@@ -85,7 +85,7 @@ export function navLink(path:string,origin?:Turn){
 
 // The background is serialized only from the reader's passive book page,
 // sent directly between extension contexts and never written to IndexedDB.
-export type Paper={number:number;total:number;chapter:string;name:string;nodes:Part[];near:[number,Part[]][]}
+export type Paper={number:number;total:number;slot?:number;height?:number;chapter:string;name:string;nodes:Part[];near:[number,Part[]][]}
 export function paper(sheet:HTMLElement,rail:HTMLElement,name:string,chapter:string):Paper{
   const number=Number(sheet.dataset.page)||1
   const nodes=[...sheet.children].map(n=>encode(n,false))
@@ -94,7 +94,9 @@ export function paper(sheet:HTMLElement,rail:HTMLElement,name:string,chapter:str
     const mini=rail.children[i].querySelector('.mini-page')
     if(mini&&i!==number-1)near.push([i,[...mini.children].map(n=>encode(n,true))])
   }
-  const view={number,total:rail.childElementCount,chapter,name,nodes,near}
+  const stage=sheet.closest<HTMLElement>('.stage')
+  const slot=stage?[...stage.querySelectorAll<HTMLElement>(':scope>.spread-layer>[data-neighbor]')].filter(x=>Number(x.dataset.neighbor)<number).length:0
+  const view={number,total:rail.childElementCount,chapter,name,nodes,near,slot,height:Number(stage?.dataset.height)||736}
   if(JSON.stringify(view).length>1350000)view.near=[]
   if(JSON.stringify(view).length>1350000)view.nodes=[...sheet.children].map(n=>encode(n,true))
   return view
@@ -209,12 +211,26 @@ export class ForkGate{
     if(SAFARI){this.mode.textContent='仅在 Safari 网页中操作。若另开标签页，请在新页点「页读」接入。';return}
     this.mode.textContent=access.auto?'已开启自动衔接，分支加载后将恢复原页。':'当前标签页会自动衔接。若另开标签页，请在新页点页读或按 Alt + Shift + B。'
   }
+  align(){
+    if(!this.item)return
+    const side=this.stage.dataset.side||'right'
+    this.wrap.dataset.side=side
+    const rect=this.stage.querySelector<HTMLElement>(':scope>.phone')?.getBoundingClientRect()
+    if(!rect)return
+    const space=(side==='left'?rect.left:innerWidth-rect.right)-24
+    const compact=space<316||innerWidth<620
+    this.wrap.classList.toggle('compact',compact)
+    const width=Math.min(space,390)
+    Object.assign(this.panel.style,compact?{width:'',left:''}:
+      {width:width+'px',left:(side==='left'?rect.left-12-width:rect.right+12)+'px'})
+  }
   open(p:Proposal){
     if(this.item)return
     this.item=p
     this.previous=(this.stage.getRootNode() as ShadowRoot).activeElement as HTMLElement||undefined
     this.stage.inert=true
     this.stage.after(this.wrap)
+    this.align()
     this.title.textContent='在第 '+p.preview.number+' 页旁提问'
     this.text.hidden=!p.item.anchor.quote
     this.text.textContent=p.item.anchor.quote

@@ -1,3 +1,4 @@
+import {Ribbon} from './ribbon'
 import {iphone} from './iphone'
 import {Composer,SelectionTools,type PickedText} from './compose'
 import {Notebook,bookKey,draftPath,type Anchor,type Note,type Destination} from './notes'
@@ -75,7 +76,7 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor,resume:View|und
   const head=el('div','bar'),heading=el('div','heading')
   const name=el('b'),status=el('small')
   heading.append(name,status)
-  head.append(btn('exit','退出阅读，返回对话'),heading,btn('overview','全部书页'))
+  const exit=btn('exit','退出阅读，返回对话')
   const viewport=el('div','viewport'),sheet=el('article','folio-page')
   viewport.append(sheet)
   const rail=el('div','track');rail.setAttribute('aria-label','拖动缩略图翻页')
@@ -83,15 +84,16 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor,resume:View|und
   const nav=el('nav','navigator')
   const first=btn('home','当前已读内容的第一页'),prev=btn('prev','上一页'),next=btn('next','下一页'),last=btn('latest','回到末页并跟随新内容')
   const count=btn('overview-count','查看全部书页','summary','')
-  nav.append(first,prev,contents.tab,count,next,last)
+  contents.tab.append(heading)
+  head.append(exit,contents.tab,btn('overview','全部书页'))
+  nav.append(first,prev,count,next,last)
   const footer=el('div','composer fixed-dock')
   const ask=btn('ask',DEMO?'发起本地模拟提问':'在书页上展开 ChatGPT 输入框','ask','ask')
   const arrow=el('span');arrow.append(icon('chevron'))
   const askLabel=el('span','ask-name'),askTag=el('b','ask-tag')
   arrow.className='ask-arrow'
   ask.append(askLabel,askTag,arrow)
-  const memo=btn('note','本页便条')
-  footer.append(memo,ask)
+  footer.append(ask)
   const bench=el('div','measure')
   const map=el('section','map'),grid=el('div','collection')
   const mapTop=el('div','map-top'),sectionCount=el('b')
@@ -102,16 +104,16 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor,resume:View|und
   mapTop.append(contents.header,sectionCount,btn('close-map','关闭总览','ic','exit'))
   map.append(mapTop,more,contents.directory,grid);map.hidden=true
   const toast=el('div','notice');toast.hidden=true;toast.setAttribute('role','status')
-  phone.append(head,viewport,nav,rail,map,toast)
-  stage.append(phone,footer);shadow.append(style,bench,stage);document.body.append(host)
+  phone.append(viewport,map,toast)
+  stage.append(phone,head,footer);shadow.append(style,bench,stage);document.body.append(host)
   const layer=new NativeLayer(shadow,stage,()=>act('resume'))
   const life=new AbortController(),signal=life.signal
   const layout=new Layout(bench),book=new Notebook(notify)
   const margin=new Margin(book,()=>markNotes())
   const note=margin.panel
-  stage.append(note,margin.edge)
+  stage.append(note)
   contents.header.append(margin.tab);map.append(margin.list);contents.directory.hidden=true
-  const pick=new SelectionTools(shadow,sheet,()=>mode==='read'&&map.hidden&&!margin.visible,signal)
+  const pick:SelectionTools=new SelectionTools(shadow,stage,()=>mode==='read'&&map.hidden&&!margin.visible&&!leaf.active&&!gate.visible,signal,page=>spread.mark(page??current))
   stage.append(pick.bar)
   const writer=new Composer(layer,(intent,text)=>{
     if(!book.active&&(DEMO||intent.mode==='main')){book.start(intent,[...known,...frames.map(f=>f.turn.key)],text);schedule()}
@@ -129,7 +131,7 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor,resume:View|und
   let current=0,following=false,busy=false,dirty=0,toastId=0,streamTimer=0,route=location.pathname
   let panels:Page[]=[],previousPage='',mode:'read'|'native'|'input'='read',ready=false
   let thread:HTMLElement|null=null,readingStarted=false
-  let virtual=false,slideLock=false,known:string[]=[],held=false,bookStart=0
+  let virtual=false,known:string[]=[],held=false,bookStart=0
   let blockMap=new Map<string,Block>()
   let frames:{turn:Turn;offset:number;bottom:number}[]=[]
   let pending: {dir:number;keys:Set<string>;time:number}|null=null
@@ -149,7 +151,7 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor,resume:View|und
     const offset=frames.find(f=>f.turn.blocks.some(b=>b.key===key))?.offset
     const place=position(panels,current,offset)
     if(!place)return
-    place.cards=layout.footprints()
+    place.cards=layout.footprints();place.bodyHeight=layout.height;place.column=spread.column
     const id=JSON.stringify(place)
     if(id!==lastPosition){lastPosition=id;writePlace(place)}
   }
@@ -172,11 +174,13 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor,resume:View|und
       root.scrollTo({top:bookmark.offset+2,behavior:'instant' as ScrollBehavior})
     }
   }
-  const preview=()=>paper(sheet,rail,name.textContent||'',contents.tab.textContent||'')
-  const spread=new Spread(stage,phone,rail,contents,{
+  const preview=()=>paper(sheet,rail,name.textContent||'',contents.tab.querySelector('span')?.textContent||'')
+  const ribbon:Ribbon=new Ribbon(stage,rail,nav,footer,{current:()=>current,choose:i=>{spread.recenter();go(i,false,true,!map.hidden)},populate:populateThumb,signal})
+  const spread:Spread=new Spread(stage,phone,rail,contents,{
+    notes:i=>book.at(i).length,active:i=>!!book.active&&book.page(book.active)===i,
     signal,blocked:()=>mode!=='read'||!map.hidden||margin.visible&&note.matches('.compact,.enlarged')||
       gate.visible||!!leaf.active||transferring||!!pending,
-    start:()=>{following=false;pendingTarget=null;closeNote();pick.reset()},commit:index=>go(index)
+    start:()=>{following=false;pendingTarget=null;closeNote();pick.reset();ribbon.close()},commit:index=>go(index)
   })
   function restoreDraftAnchor(a:Anchor,edit=false){
     let pos=-1
@@ -306,9 +310,7 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor,resume:View|und
   }
   function markNotes(){
     if(signal.aborted)return
-    memo.classList.toggle('marked',notesAt(current)>0)
-    memo.setAttribute('aria-label',notesAt(current)?'本页有 '+notesAt(current)+' 张便条':'写本页便条')
-    margin.mark(current)
+    spread.markers()
     for(const [i,t] of [...rail.children].entries())labelThumb(t as HTMLElement,i)
     if(!map.hidden)refreshMap(false)
   }
@@ -318,21 +320,15 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor,resume:View|und
   }
   function size(){
     host.style.setProperty('--zoom',String(geometry().zoom))
-    margin.resize()
+    margin.resize();requestAnimationFrame(()=>gate.align())
     updateDock()
   }
   function updateDock(){
-    const active=!!panels[current],last=!active||current===panels.length-1
-    const wide=geometry().columns>1&&panels.length>1
-    const label=DEMO?'模拟提问':'询问 ChatGPT'
-    const tag=last?'继续正文':DEMO?'页边追问':'独立追问'
-    const page='第 '+(current+1)+' 页'
-    askLabel.textContent=wide&&active?(last?page+' · '+label:'追问'+page):label
-    askTag.textContent=wide&&!last&&!DEMO?'独立分支':tag
-    ask.title=(active?page+' · ':'')+tag+(DEMO?'':' · 展开原生输入框')
+    askLabel.textContent='继续正文'
+    askTag.textContent=DEMO?'模拟':''
+    askTag.hidden=!DEMO
+    ask.title=DEMO?'继续正文 · 模拟提问':'继续正文 · 展开 ChatGPT 原生输入框'
     ask.setAttribute('aria-label',ask.title)
-    if(active)footer.dataset.forPage=String(current+1)
-    else delete footer.dataset.forPage
   }
   function leave(){
     if(signal.aborted)return
@@ -348,9 +344,13 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor,resume:View|und
       document.body.append(entry)
     }
   }
-  function centerRail(){
-    if(!rail.children.length)return
-    rail.scrollLeft=28*current
+  function centerRail(){ribbon.sync()}
+  function populateThumb(i:number){
+    const page=panels[i],t=rail.children[i] as HTMLElement
+    if(page&&t&&t.dataset.v!==page.id){
+      const mini=el('div','mini-page');mini.inert=true;mount(page,mini,true)
+      t.replaceChildren(mini);t.dataset.v=page.id
+    }
   }
   function updateThumbs(dest:HTMLElement,large=false){
     while(dest.children.length>panels.length)dest.lastElementChild!.remove()
@@ -402,8 +402,7 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor,resume:View|und
     prev.disabled=current===0&&!virtual
     next.disabled=current+1>=panels.length&&!virtual
     updateDock()
-    memo.classList.toggle('marked',notesAt(current)>0)
-    margin.edge.style.visibility=map.hidden?'visible':'hidden';margin.mark(current);margin.refresh()
+    margin.refresh()
     last.title=busy?'返回生成中的第 '+panels.length+' 页':'回到已载入内容的末页'
     more.hidden=!virtual
     if(rebuild||rail.childElementCount!==panels.length)updateThumbs(rail)
@@ -414,8 +413,8 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor,resume:View|und
       if(t){t.setAttribute('aria-current','true');t.tabIndex=0}
       if(t&&!t.dataset.v)updateThumbs(rail)
     }
-    if(!map.hidden)refreshMap(align||slideLock)
-    if(align&&!slideLock)centerRail()
+    if(!map.hidden)refreshMap(align)
+    if(align)centerRail()
     spread.update(panels,current)
     margin.resize()
     savePosition()
@@ -426,16 +425,16 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor,resume:View|und
   }
   function showNote(n?:Note,selected?:PickedText){
     if(!n&&!panels.length)return
-    following=false;closeMap();pick.reset()
+    following=false;ribbon.close();closeMap();pick.reset()
     margin.resize()
     if(n)margin.open(n);else margin.blank(anchorFor(selected))
     markNotes();highlightAnchor();saveView()
   }
   function closeMap(){
     const open=!map.hidden
-    if(open){map.hidden=true;grid.replaceChildren();contents.clear();margin.clearList();viewport.inert=false;footer.inert=false}
+    if(open){ribbon.close();map.hidden=true;grid.replaceChildren();contents.clear();margin.clearList();viewport.inert=false;footer.inert=false}
     contents.tab.setAttribute('aria-expanded','false')
-    if(open){margin.edge.style.visibility='visible';stage.focus({preventScroll:true})}
+    if(open){delete stage.dataset.map;stage.focus({preventScroll:true})}
   }
   function refreshMap(align:boolean){
     const outline=!contents.directory.hidden,notes=!margin.list.hidden
@@ -451,7 +450,7 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor,resume:View|und
   }
   function openMap(outline:boolean,notes=false){
     closeNote();pick.reset();following=false;map.hidden=false;grid.hidden=outline||notes
-    margin.edge.style.visibility='hidden';margin.list.hidden=!notes; margin.tab.setAttribute('aria-pressed',String(notes))
+    ribbon.close();stage.dataset.map='';margin.list.hidden=!notes; margin.tab.setAttribute('aria-pressed',String(notes))
     viewport.inert=true;footer.inert=true
     contents.switchView(outline)
     if(notes)contents.tiles.setAttribute('aria-pressed','false')
@@ -461,7 +460,7 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor,resume:View|und
   }
   function go(index:number,follow=false,align=true,keepMap=false){
     bookmark=undefined;resume=undefined;pendingTarget=null;pendingPage=null
-    closeNote();pick.reset();if(!keepMap)closeMap();following=follow
+    ribbon.close();closeNote();pick.reset();if(!keepMap)closeMap();following=follow
     if(index<0||index>=panels.length){
       if(virtual&&panels.length){loadPart(index<0?-1:1);return}
       index=Math.max(0,Math.min(panels.length-1,index))
@@ -649,9 +648,9 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor,resume:View|und
     if(threadNote?.branch){void enterBranch(threadNote,'ask');return}
     if(book.hasPending){notify('正在等网页确认上一条提问');return}
     if((book.active||busy)&&selected){notify('这轮回复完成后可引用选文');return}
-    closeMap();pick.reset();following=false
+    ribbon.close();closeMap();pick.reset();following=false
     const anchor=threadNote?{...threadNote.anchor,quote:threadNote.type==='memo'?threadNote.anchor.quote:''}:anchorFor(selected)
-    const side=!forceMain&&(!!selected||!!threadNote||current<panels.length-1)
+    const side=!forceMain&&(!!selected||!!threadNote)
     if(!DEMO&&side){
       if(leaf.active)leaf.close()
       if(!bookKey()||draftPath(location.pathname)||!book.local||!supported()){notify('独立追问需要已保存的聊天和本机便条存储。');return}
@@ -726,10 +725,11 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor,resume:View|und
       case 'open-branch':if(margin.item?.branch)void enterBranch(margin.item,'read');break
       case 'remove-note':void margin.erase().then(ok=>{if(ok){held=false;highlightAnchor();sample();markNotes();saveView()}});break
       case 'continue-note':if(margin.item)write(undefined,margin.item);break
-      case 'quote-ask':{const item=pick.take();if(item)write(item);break}
-      case 'quote-note':{const item=pick.take();if(item)showNote(undefined,item);break}
+      case 'quote-ask':{const item=pick.take();if(item){spread.select(item.page);write(item)}break}
+      case 'quote-note':{const item=pick.take();if(item){spread.select(item.page);showNote(undefined,item)}break}
       case 'save':closeNote();break
-      case 'ask':write();break
+      case 'ask':closeNote();write(undefined,undefined,true);break
+      case 'page-ask':closeNote();if(panels.length)write(undefined,book.create('memo',anchorFor()));break
       case 'ask-margin':
         if(DEMO)writer.change('margin')
         else {hideNative();write(undefined,book.create('memo',anchorFor()))}
@@ -756,8 +756,10 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor,resume:View|und
   shadow.addEventListener('click',e=>{
     const n=e.target
     if(!(n instanceof Element))return
-    const t=n.closest<HTMLElement>('[data-act],[data-jump],[data-open],[data-section],[data-memo]')
+    const t=n.closest<HTMLElement>('[data-act],[data-paper-act],[data-locator],[data-jump],[data-open],[data-section],[data-memo]')
     if(!t||Date.now()<suppress)return
+    if(t.dataset.locator){closeNote();pick.reset();ribbon.toggle(t);return}
+    if(t.dataset.paperAct){act(t.dataset.paperAct);return}
     if(t.dataset.memo){
       const n=book.items.get(t.dataset.memo)
       if(n){
@@ -789,33 +791,20 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor,resume:View|und
       const b=margin.block(t.dataset.open)??blockMap.get(t.dataset.open);if(b)openBlock(b)
     }
   })
-  let gesture:{start:number;y:number;idx:number;rail:boolean;pid:number}|null=null
+  let gesture:{start:number;y:number;idx:number;pid:number}|null=null
   stage.addEventListener('pointerdown',e=>{
     if(e.button!==0||!e.isPrimary)return
     const t=e.target as Element
-    if(!t.closest('.viewport,.track')||(!map.hidden&&!t.closest('.track')))return
+    if(!map.hidden||!t.closest('.viewport')||t.closest('.leaf,.sheet'))return
     if(!note.hidden)closeNote()
-    gesture={start:e.clientX,y:e.clientY,idx:current,rail:!!t.closest('.track'),pid:e.pointerId}
-  })
-  stage.addEventListener('pointermove',e=>{
-    if(!gesture||gesture.pid!==e.pointerId||!gesture.rail)return
-    const delta=e.clientX-gesture.start
-    if(!slideLock&&Math.abs(delta)>5){slideLock=true;rail.setPointerCapture(e.pointerId);rail.classList.add('drag')}
-    if(!slideLock)return
-    const x=28*gesture.idx-delta/Math.max(.1,rail.getBoundingClientRect().width/393)
-    rail.scrollLeft=x
-    const target=Math.max(0,Math.min(panels.length-1,Math.round(x/28)))
-    if(target!==current)go(target,false,false,true)
+    gesture={start:e.clientX,y:e.clientY,idx:current,pid:e.pointerId}
   })
   function finish(e:PointerEvent){
     const g=gesture;if(!g||g.pid!==e.pointerId)return
     gesture=null
-    if(slideLock){
-      slideLock=false;rail.classList.remove('drag');suppress=Date.now()+160;centerRail();return
-    }
     if(e.type==='pointercancel')return
     const dx=e.clientX-g.start
-    if(!g.rail&&Math.abs(dx)>56&&Math.abs(dx)>1.4*Math.abs(e.clientY-g.y)&&!document.getSelection()?.toString()){
+    if(Math.abs(dx)>56&&Math.abs(dx)>1.4*Math.abs(e.clientY-g.y)&&!document.getSelection()?.toString()){
       suppress=Date.now()+180;go(g.idx+(dx<0?1:-1))
     }
   }
@@ -823,14 +812,10 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor,resume:View|und
   stage.addEventListener('pointercancel',finish)
   let lastWheel=0
   stage.addEventListener('wheel',e=>{
-    if(e.ctrlKey||(!map.hidden&&!(e.target as Element).closest('.track'))||note.contains(e.target as Node))return
+    if(e.ctrlKey||!map.hidden||note.contains(e.target as Node))return
     e.preventDefault()
     const d=Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY
-    if(Math.abs(d)<2)return
-    if((e.target as Element).closest('.track')){
-      rail.scrollLeft+=Math.sign(d)*Math.max(28,Math.min(168,Math.abs(d)*.75))
-      go(Math.round(rail.scrollLeft/28),false,true,true)
-    }else if(Date.now()-lastWheel>330){lastWheel=Date.now();go(current+Math.sign(d))}
+    if(Math.abs(d)>1&&Date.now()-lastWheel>330){lastWheel=Date.now();go(current+Math.sign(d))}
   },{passive:false})
   window.addEventListener('keydown',e=>{
     if(e.defaultPrevented||e.ctrlKey||e.metaKey||e.altKey||e.isComposing)return
@@ -840,12 +825,13 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor,resume:View|und
       return
     }
     if(leaf.active){leaf.keyboard(e);return}
+    if((map.hidden||ribbon.visible||shadow.activeElement!==contents.filter)&&note.hidden&&ribbon.keyboard(e))return
     if(e.key==='Escape'&&spread.cancel()){e.preventDefault();e.stopPropagation();return}
     if(e.key==='Tab'){
       const layer=!note.hidden?note:!pick.bar.hidden?pick.bar:phone
-      const areas=layer===phone?[phone,footer]:[layer]
+      const areas=layer===phone?(map.hidden?[stage]:[map]):[layer]
       const controls=areas.flatMap(area=>[...area.querySelectorAll<HTMLElement>('textarea,input,button:not(:disabled),[tabindex="0"]')]).filter(n=>
-        !n.closest('[hidden],[inert]')&&(!rail.contains(n)||n.getAttribute('aria-current')==='true'))
+        !n.closest('[hidden],[inert]')&&n.tabIndex>=0&&n.getClientRects().length&&(!rail.contains(n)||n.getAttribute('aria-current')==='true'))
       const it=controls.findIndex(n=>n===shadow.activeElement)
       if(controls.length&&(it===-1||(it===0&&e.shiftKey)||(it===controls.length-1&&!e.shiftKey))){
         e.preventDefault();controls[e.shiftKey?controls.length-1:0].focus()
@@ -890,6 +876,9 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor,resume:View|und
   void Promise.all([book.load(),readPlace()]).then(([,at])=>{
     if(signal.aborted)return
     bookmark=incoming?undefined:at
+    spread.restore(at?.column)
+    layout.edition(at?at.bodyHeight??652:undefined)
+    stage.dataset.height=String(layout.height)
     layout.prime(at?.cards)
     ready=true;sample();watch()
     if(!leaf.active&&!margin.visible)stage.focus({preventScroll:true})

@@ -3,7 +3,7 @@ import {chromium} from 'playwright'
 import {mkdtemp,readFile,writeFile,copyFile,mkdir,rm} from 'node:fs/promises'
 import {join,resolve,dirname} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {output} from './paths.mjs'
+import {output,hitControl} from './paths.mjs'
 
 const temp=await mkdtemp(resolve('branch-routes-'))
 const ext=join(temp,'ext')
@@ -41,7 +41,7 @@ try{
   }))
   const page=ctx.pages()[0]
   const host=page.locator('#folio-root')
-  const action=k=>host.locator('[data-act="'+k+'"]').click()
+  const action=k=>hitControl(host,k)
   const paper=host.locator('.stage .phone .folio-page')
   const editor=page.locator('form:popover-open .ProseMirror')
   const saved=page.locator('[data-path="/c/mock-book"] .ProseMirror')
@@ -50,7 +50,7 @@ try{
   await host.locator('.outline-item').filter({hasText:'一、向量'}).click()
   const parent=await paper.textContent(), num=await paper.getAttribute('data-page')
   const count=await host.locator('.track > .thumb').count()
-  await action('ask');await action('create-branch')
+  await action('page-ask');await action('create-branch')
   await page.waitForURL(/\/c\/local-chatgpt%3A/)
   await page.waitForTimeout(360)
   assert.equal(await host.locator('.fork-panel').count(),1)
@@ -73,7 +73,7 @@ try{
   await page.locator('form:popover-open button[type=submit]').click()
   await host.locator('.branch-sheet .note-question').filter({hasText:'这个分支的问题'}).waitFor()
   await page.waitForURL(url+'spa')
-  await host.locator('.branch-sheet .note-state').filter({hasText:'独立聊天'}).waitFor()
+  await host.locator('.branch-sheet .note-state').filter({hasText:'独立聊天'}).waitFor({state:'attached'})
   assert.equal((await rows())[0].item.branch.path,'/c/mock-spa')
   assert(!JSON.stringify(await rows()).includes('local-chatgpt'))
   await host.locator('.branch-sheet [data-act=branch-home]').click()
@@ -107,7 +107,7 @@ try{
   const existingHost=existing.locator('#folio-root')
   await existingHost.locator('[data-act=exit]').click()
   await page.bringToFront()
-  await action('ask')
+  await action('page-ask')
   await action('attach-branch')
   await host.locator('.fork-panel').filter({hasText:'等待已有分支'}).waitFor()
   for(const key of ['wrong','different']){
@@ -136,11 +136,11 @@ try{
   await narrow.setViewportSize({width:393,height:852})
   await narrow.goto(url+'book')
   const phone=narrow.locator('#folio-root')
-  const go=k=>phone.locator('[data-act="'+k+'"]').click()
+  const go=k=>hitControl(phone,k)
   await go('toc')
   await phone.locator('.outline-item').filter({hasText:'一、向量'}).click()
   const current=await phone.locator('.folio-page').getAttribute('data-page')
-  await go('ask');await go('create-branch')
+  await go('page-ask');await go('create-branch')
   await narrow.locator('form:popover-open').waitFor()
   assert.equal(await phone.locator('.branch-sheet.compact').count(),1)
   assert.equal(await phone.locator('.stage .backdrop-book .folio-page').getAttribute('data-page'),current)
@@ -165,7 +165,7 @@ try{
   const room=uncommitted.locator('#folio-root')
   await room.locator('[data-act=exit]').click()
   await narrow.bringToFront()
-  await go('ask');await go('attach-branch')
+  await go('page-ask');await go('attach-branch')
   await phone.locator('.fork-panel').filter({hasText:'等待已有分支'}).waitFor()
   await uncommitted.bringToFront()
   await uncommitted.reload()
@@ -193,7 +193,7 @@ try{
   assert.deepEqual(await rows(),savedRows)
   await uncommitted.locator('form:popover-open button[type=submit]').click()
   await uncommitted.waitForURL(url+'restored')
-  await room.locator('.branch-sheet .note-state').filter({hasText:'独立聊天'}).waitFor()
+  await room.locator('.branch-sheet .note-state').filter({hasText:'独立聊天'}).waitFor({state:'attached'})
   await phone.locator('.track>[data-notes="3"]').waitFor({state:'attached'})
   await sw.evaluate(()=>self.suspendFixture())
   await room.locator('.branch-sheet [data-act=branch-home]').click()
@@ -207,7 +207,7 @@ try{
   assert(!JSON.stringify(endRows).includes('local-chatgpt'))
   assert.equal(ctx.pages().length,before)
   assert.equal(await phone.locator('.folio-page').getAttribute('data-page'),current)
-  assert.equal(await phone.locator('.stage > .phone > .track > .thumb').count(),count)
+  assert.equal(await phone.locator('.stage > .film .track > .thumb').count(),count)
   assert.deepEqual(errors,[])
   console.log('First send after worker suspension: durable branch URL and reply captured, corresponding book updated in place, same anchor and original page count OK')
 }finally{

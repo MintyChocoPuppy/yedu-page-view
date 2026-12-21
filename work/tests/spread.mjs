@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {chromium} from 'playwright'
-import {output} from './paths.mjs'
+import {output,hitControl} from './paths.mjs'
 const browser=await chromium.launch({headless:true})
 try{
   const p=await browser.newPage({viewport:{width:1310,height:900},offline:true})
@@ -11,8 +11,8 @@ try{
   const host=p.locator('#folio-root')
   const stage=host.locator('.stage')
   const sheet=stage.locator(':scope > .phone > .viewport > .folio-page')
-  const act=a=>host.locator('[data-act="'+a+'"]').click()
-  const leaf=a=>host.locator('[data-leaf="'+a+'"]').first().click()
+  const act=a=>hitControl(host,a)
+  const leaf=a=>hitControl(host,a,true)
   const mainAt=n=>stage.locator(':scope > .phone .folio-page[data-page="'+n+'"]').waitFor()
   const noteAt=n=>host.locator('.leaf .folio-page[data-page="'+n+'"]').waitFor()
   const neighbors=h=>h.locator(':scope > .spread-layer [data-neighbor]').evaluateAll(els=>els.map(e=>Number(e.dataset.neighbor)).sort((a,b)=>a-b))
@@ -21,7 +21,7 @@ try{
     const dock=h.locator(':scope > .fixed-dock')
     const getDock=()=>dock.evaluate(n=>{
       const r=n.getBoundingClientRect()
-      return [r.left+r.width/2-innerWidth/2,n.dataset.forPage]
+      return [r.left+r.width/2-innerWidth/2,n.textContent]
     })
     const before=await getDock()
     assert(Math.abs(before[0])<.5)
@@ -47,10 +47,10 @@ try{
     assert.equal(await h.evaluate(n=>n.querySelector(':scope > .phone').style.translate),'')
     const [xAfter,target]=await getDock()
     assert(Math.abs(xAfter)<.5)
-    assert.equal(target,await h.locator(':scope > .phone .folio-page').getAttribute('data-page'))
+    assert.equal(target,before[1])
   }
   await mainAt(1)
-  const before=()=>stage.locator(':scope > .phone .track > .thumb').allTextContents()
+  const before=()=>stage.locator(':scope > .film .track > .thumb').allTextContents()
   const all=await before()
   assert(all.length>=8)
   await p.setViewportSize({width:1707,height:932})
@@ -86,7 +86,8 @@ try{
   await stage.locator('[data-neighbor="2"]').click()
   await mainAt(2)
   assert.deepEqual(await neighbors(stage),[1,3])
-  assert.equal(await stage.locator('.spread-page [data-open],.spread-page [data-act],.spread-page button,.spread-page textarea,.spread-page input').count(),0)
+  assert.equal(await stage.locator('.spread-page textarea,.spread-page input,.spread-page iframe,.spread-page [contenteditable=true]').count(),0)
+  assert.equal(await stage.locator('.spread-page [data-paper-act=page-ask]').count(),2)
   const rightPage=await stage.locator('[data-neighbor="3"] .preview-page').textContent()
   await drag(stage,-235)
   await mainAt(3)
@@ -118,7 +119,7 @@ try{
   await drag(stage,210)
   await mainAt(3)
   assert.equal(await sheet.textContent(),here)
-  console.log('1, 3, 4 and 5 columns, passive neighbouring pages, fixed centred composer and target page, right drag, edge spring, slow release, reverse, cancellation, two-page release and reduced motion OK')
+  console.log('1, 3, 4 and 5 columns, interactive neighbouring pages, fixed centred composer and target page, right drag, edge spring, slow release, reverse, cancellation, two-page release and reduced motion OK')
   const make=async label=>{
     await act('note')
     if(await host.locator('.sheet textarea').inputValue())await act('new-note')
@@ -150,6 +151,18 @@ try{
     await leaf('close')
   }
   assert.deepEqual(await before(),all)
+  await p.evaluate(()=>{
+    const value=JSON.parse(localStorage.getItem('folio.place.book'))
+    delete value.bodyHeight
+    localStorage.setItem('folio.place.book',JSON.stringify(value))
+  })
+  await p.reload()
+  await stage.locator(':scope > .phone .folio-page .piece').first().waitFor()
+  assert.equal(await stage.getAttribute('data-height'),'652')
+  assert.equal(await sheet.evaluate(n=>n.clientHeight),652)
+  await act('next');await p.reload()
+  await stage.locator(':scope > .phone .folio-page .piece').first().waitFor()
+  assert.equal(await stage.getAttribute('data-height'),'652')
   assert.deepEqual(errors,[])
   console.log('Two independent multi-page memo anchors, full note reload and separate parent position, note dragging and repeat switching OK')
 }finally{await browser.close()}

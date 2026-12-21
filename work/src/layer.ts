@@ -105,7 +105,7 @@ export class NativeLayer{
         rules['padding']='14px'
       }
       if(writing)Object.assign(rules,{
-        top:'auto',bottom:'clamp(18px, 12dvh, 120px)',transform:'translateX(-50%)',
+        top:'auto',bottom:'clamp(12px, 2.5dvh, 32px)',transform:'translateX(-50%)',
         'max-height':'min(60dvh, calc(100dvh - 152px))',
         'overflow-x':'visible','overflow-y':'visible'
       })
@@ -134,6 +134,9 @@ export class NativeLayer{
       if(!this.valid)throw new Error('Popover was cancelled')
       this.shade.hidden=false
       this.stage.inert=true
+      const note=writing&&!this.stage.querySelector('.leaf')&&this.stage.querySelector<HTMLElement>(':scope>.branch-sheet')
+      if(note){note.classList.add('composing');resize.observe(note)}
+      this.shade.classList.toggle('by-note',!!note)
       this.position()
       resize.observe(target)
       window.addEventListener('resize',()=>this.position(),{signal})
@@ -168,7 +171,18 @@ export class NativeLayer{
   private position(){
     if(!this.valid)return
     const s=this.state!
+    const note=this.stage.querySelector<HTMLElement>(':scope>.branch-sheet.composing')
+    if(note){
+      const rect=note.getBoundingClientRect()
+      const rule=(s.sheet.cssRules[0] as CSSStyleRule).style
+      const visible=window.visualViewport
+      const inset=SAFARI&&visible?.scale===1?Math.max(0,innerHeight-visible.height-visible.offsetTop):0
+      rule.setProperty('width',px(rect.width-4),'important')
+      rule.setProperty('left',px(rect.left+rect.width/2),'important')
+      rule.setProperty('bottom',px(Math.ceil(Math.max(inset+9,innerHeight-rect.bottom+2))),'important')
+    }
     const r=s.target.getBoundingClientRect()
+    if(note)note.style.setProperty('--writer',px(Math.ceil(r.height+98)))
     const header=s.writing?96:48
     Object.assign(this.panel.style,{left:px(r.left),top:px(r.top-header),width:px(r.width),height:px(r.height+header)})
     if(s.width!==innerWidth||s.height!==innerHeight){
@@ -248,7 +262,11 @@ export class NativeLayer{
       s.listener.abort();s.resize.disconnect()
       const {target,sheet,gap,scroller}=s
       s.marked?.removeAttribute('data-folio-question')
-      if(s.writing){s.writing.tabs.remove();s.writing.info.remove()}
+      if(s.writing){
+        s.writing.tabs.remove();s.writing.info.remove()
+        const note=this.stage.querySelector<HTMLElement>(':scope>.branch-sheet.composing')
+        if(note){note.classList.remove('composing');note.style.removeProperty('--writer')}
+      }
       if(target.hasAttribute('data-folio-live')){
         if(target.isConnected&&target.matches(':popover-open')){try{target.hidePopover()}catch{}}
         if(target.getAttribute('popover')==='manual')target.removeAttribute('popover')

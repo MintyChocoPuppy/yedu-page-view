@@ -3,7 +3,7 @@ import {chromium} from 'playwright'
 import {mkdtemp,readFile,writeFile,copyFile,mkdir,rm} from 'node:fs/promises'
 import {join,resolve,dirname} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {output} from './paths.mjs'
+import {output,hitControl} from './paths.mjs'
 import {fixture} from './fixture.mjs'
 
 // There is no toolbar in headless Chromium. Pre-grant the isolated test copy
@@ -38,7 +38,7 @@ try{
   const sw=ctx.serviceWorkers()[0]||await ctx.waitForEvent('serviceworker',{timeout:11000})
   const p=ctx.pages()[0],root=p.locator('#folio-root')
   const main=root.locator('.stage > .phone .folio-page')
-  const act=k=>root.locator('[data-act="'+k+'"]').click()
+  const act=k=>hitControl(root,k)
   const wait=i=>root.locator('.stage > .phone .folio-page[data-page="'+i+'"]').waitFor()
   const attach=page=>sw.evaluate(async url=>{
     const tabs=await chrome.tabs.query({})
@@ -56,7 +56,7 @@ try{
     }
     db.onerror=()=>reject('open')
   }),table)
-  const signatures=()=>root.locator('.stage > .phone .track > .thumb').allTextContents()
+  const signatures=()=>root.locator('.stage > .film .track > .thumb').allTextContents()
   await p.goto(url)
   assert.equal(await root.count(),0)
   await attach(p);await main.locator('.piece').first().waitFor()
@@ -123,7 +123,7 @@ try{
   assert(new Set(widths).size>4)
   console.log('Real Chrome tab zoom 80–200%, four slots, no overflow or repagination. Viewport widths',widths)
   for(const via of ['button','escape']){
-    await act('ask')
+    await act('page-ask')
     const settingsReady=ctx.waitForEvent('page')
     await act('fork-options')
     const settings=await settingsReady
@@ -140,7 +140,7 @@ try{
     assert.equal(ctx.pages().length,1)
   }
   console.log('Settings button and Escape return to the verified original book and dismiss the gate without changing permissions OK')
-  await act('ask')
+  await act('page-ask')
   const created=ctx.waitForEvent('page')
   await act('create-branch')
   const child=await created
@@ -149,18 +149,18 @@ try{
   const room=child.locator('#folio-root')
   const side=room.locator('.branch-sheet')
   const edit=child.locator('form:popover-open .ProseMirror')
-  const action=k=>room.locator('[data-act="'+k+'"]').click()
+  const action=k=>hitControl(room,k)
   const back=()=>side.locator('[data-act=branch-home]').click()
   await edit.waitFor()
   await edit.fill('一个独立例题')
   await edit.press('Enter')
   await side.locator('.note-answer').filter({hasText:'延伸'}).waitFor()
   await child.locator('[data-talvt-turn-state=in_progress]').waitFor({state:'detached'})
-  await side.locator('.note-state').filter({hasText:'独立聊天'}).waitFor()
+  await side.locator('.note-state').filter({hasText:'独立聊天'}).waitFor({state:'attached'})
   await action('read-note')
   const atNote=i=>room.locator('.leaf .folio-page[data-page="'+i+'"]').waitFor()
-  await room.locator('[data-leaf=home]').click()
-  await room.locator('[data-leaf=next]').click()
+  await hitControl(room,'home',true)
+  await hitControl(room,'next',true)
   await atNote(2)
   await forget()
   await child.reload()
@@ -214,7 +214,7 @@ try{
   assert.equal(ctx.pages().filter(t=>t.url()===ref).length,1)
   assert.equal((await get('notes')).length,1)
   await p.bringToFront()
-  await act('save');await act('ask')
+  await act('save');await act('page-ask')
   const stale=ctx.waitForEvent('page')
   await act('fork-options')
   const dialog=await stale

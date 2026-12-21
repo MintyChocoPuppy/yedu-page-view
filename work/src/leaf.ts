@@ -5,6 +5,7 @@ import type {Block} from './source'
 import {btn,el,stamp} from './render'
 import {summary,type Note,type Exchange,type Destination} from './notes'
 import {position,locate,readPlace,writePlace,type Place} from './place'
+import {Ribbon} from './ribbon'
 import {Spread} from './spread'
 
 type ReadingTools={
@@ -58,6 +59,7 @@ export class LeafReader{
   private lastPosition=''
   private following=false
   private wheel=0
+  private ribbon:Ribbon
   private spread:Spread
   constructor(private stage:HTMLElement,private tools:ReadingTools){
     const header=el('div','bar'),heading=el('div','heading'),foot=el('div','composer fixed-dock')
@@ -66,8 +68,9 @@ export class LeafReader{
     this.bar.setAttribute('aria-label','便条缩略图带')
     this.input.append('继续追问')
     heading.append(this.name,this.subtitle)
-    header.append(this.back,heading,btn('leaf-grid','全部便条书页','ic','overview'))
-    nav.append(btn('home','便条首页'),this.previous,this.toc.tab,this.position,this.next,btn('latest','便条末页'))
+    this.toc.tab.append(heading)
+    header.append(this.back,this.toc.tab,btn('leaf-grid','全部便条书页','ic','overview'))
+    nav.append(btn('home','便条首页'),this.previous,this.position,this.next,btn('latest','便条末页'))
     view.append(this.body)
     const done=btn('leaf-close','收起分页便条','flat','')
     done.append('收起便条')
@@ -75,11 +78,15 @@ export class LeafReader{
     const head=el('div','map-top')
     head.append(this.toc.header,this.count,btn('close-map','关闭便条目录','ic','exit'))
     this.map.append(head,this.toc.directory,this.grid);this.map.hidden=true
-    this.phone.append(header,view,nav,this.bar,this.map)
-    this.root.append(this.measure,this.phone,foot)
+    this.phone.append(view,this.map)
+    this.root.append(this.measure,this.phone,header,foot)
+    this.ribbon=new Ribbon(this.root,this.bar,nav,foot,{
+      current:()=>this.pos,choose:i=>{this.spread.recenter();this.jump(i,!this.map.hidden)},
+      populate:i=>this.thumbs(this.bar,false,i),signal:tools.signal
+    })
     this.spread=new Spread(this.root,this.phone,this.bar,this.toc,{
       signal:tools.signal,blocked:()=>!this.current||!this.map.hidden||this.stage.inert,
-      start:()=>{this.following=false},commit:index=>this.jump(index)
+      start:()=>{this.following=false;this.ribbon.close()},commit:index=>this.jump(index)
     })
     // Keep selectors and keyboard routing separate from those of the main book.
     for(const item of this.root.querySelectorAll<HTMLElement>('[data-act]')){
@@ -88,8 +95,9 @@ export class LeafReader{
     this.root.addEventListener('click',e=>{
       e.stopPropagation()
       if(Date.now()<this.locked||!(e.target instanceof Element))return
-      const n=e.target.closest<HTMLElement>('[data-leaf],[data-section],[data-open],[data-jump]')
+      const n=e.target.closest<HTMLElement>('[data-leaf],[data-section],[data-open],[data-jump],[data-locator]')
       if(!n)return
+      if(n.dataset.locator){this.ribbon.toggle(n);return}
       if(n.dataset.leaf)this.act(n.dataset.leaf)
       if(n.dataset.section){
         const item=this.toc.select(n.dataset.section)
@@ -129,32 +137,18 @@ export class LeafReader{
   }
   private locked=0
   private gestures(){
-    let down:{id:number;x:number;y:number;at:number;rail:boolean;drag:boolean}|null=null
+    let down:{id:number;x:number;y:number;at:number}|null=null
     this.root.addEventListener('pointerdown',e=>{
       e.stopPropagation()
       const t=e.target as Element
-      if(e.button!==0||!e.isPrimary||!t.closest('.track,.viewport'))return
-      down={id:e.pointerId,x:e.clientX,y:e.clientY,at:this.pos,rail:this.bar.contains(t),drag:false}
-    })
-    this.root.addEventListener('pointermove',e=>{
-      e.stopPropagation()
-      if(!down||down.id!==e.pointerId||!down.rail)return
-      const delta=e.clientX-down.x
-      if(!down.drag&&Math.abs(delta)>5){
-        this.bar.setPointerCapture(e.pointerId);down.drag=true;this.bar.classList.add('drag')
-      }
-      if(!down.drag)return
-      const offset=down.at*28-delta/Math.max(.1,this.bar.getBoundingClientRect().width/393)
-      this.bar.scrollLeft=offset
-      this.jump(Math.round(offset/28),true,false)
+      if(e.button!==0||!e.isPrimary||!t.closest('.viewport')||!this.map.hidden)return
+      down={id:e.pointerId,x:e.clientX,y:e.clientY,at:this.pos}
     })
     const finish=(e:PointerEvent)=>{
       e.stopPropagation()
       if(!down||down.id!==e.pointerId)return
-      const {x,y,drag,rail,at}=down;down=null
-      if(drag){
-        this.bar.classList.remove('drag');this.bar.scrollLeft=this.pos*28;this.locked=Date.now()+165
-      }else if(!rail&&e.type==='pointerup'&&Math.abs(e.clientX-x)>55&&Math.abs(e.clientX-x)>1.4*Math.abs(e.clientY-y)&&!window.getSelection()?.toString()){
+      const {x,y,at}=down;down=null
+      if(e.type==='pointerup'&&Math.abs(e.clientX-x)>55&&Math.abs(e.clientX-x)>1.4*Math.abs(e.clientY-y)&&!window.getSelection()?.toString()){
         this.locked=Date.now()+165;this.jump(at+(e.clientX<x?1:-1))
       }
     }
@@ -235,23 +229,34 @@ export class LeafReader{
     this.following=this.tools.pending(n)
     this.input.hidden=n.type==='memo'
     this.signature=''
+    this.spread.restore(this.places.get(n.id)?.column)
+    this.layout.edition(this.places.get(n.id)?.bodyHeight)
+    this.root.dataset.height=String(this.layout.height)
     this.pos=this.places.get(n.id)?.page||0
     this.refresh();this.back.focus({preventScroll:true})
     void readPlace(n.id).then(stored=>{
       if(this.generation!==token||this.current!==n||this.tools.signal.aborted)return
       this.restoring=false
       const at=stored||this.places.get(n.id)
+      if(at&&this.layout.height!==(at.bodyHeight??652)){
+        this.layout.clear();this.layout.edition(at.bodyHeight??652)
+        this.root.dataset.height=String(this.layout.height)
+        this.signature='';this.refresh()
+      }
       if(!at||this.following){this.remember();return}
       this.places.set(n.id,at)
       const page=locate(this.pages,at,true)
-      if(page>=0&&page!==this.pos){this.pos=page;this.draw()}
+      this.spread.restore(at.column)
+      if(page>=0){this.pos=page;this.draw()}
     })
   }
   private remember(){
     const n=this.current
     if(!n||this.restoring||this.tools.signal.aborted)return
     const at=position(this.pages,this.pos)
-    if(!at||JSON.stringify(at)===this.lastPosition)return
+    if(!at)return
+    at.bodyHeight=this.layout.height;at.column=this.spread.column
+    if(JSON.stringify(at)===this.lastPosition)return
     this.places.set(n.id,at)
     this.lastPosition=JSON.stringify(at)
     writePlace(at,n.id)
@@ -294,25 +299,24 @@ export class LeafReader{
       }
     }
     this.body.dataset.page=String(this.pos+1)
-    this.input.parentElement!.dataset.forPage=String(this.pos+1)
     this.body.setAttribute('aria-label','便条第 '+(this.pos+1)+' 页，共 '+size+' 页')
     this.subtitle.textContent='正文第 '+this.root.dataset.originPage+' 页 · '+(this.tools.pending(n)?'生成中':n.branch?'分支便条':n.type==='chat'?'问答便条':'手写便条')
     this.position.replaceChildren(el('b','',number(this.pos+1)),el('span','',' / '+number(size)))
     this.previous.disabled=!this.pos
     this.next.disabled=this.pos===size-1
     this.thumbs(this.bar,false)
-    if(align)this.bar.scrollLeft=28*this.pos
+    if(align)this.ribbon.sync()
     if(!this.map.hidden)this.refreshMap()
     this.spread.update(this.pages,this.pos)
     if(this.following)this.remember()
   }
-  private thumbs(dest:HTMLElement,large:boolean){
+  private thumbs(dest:HTMLElement,large:boolean,center=this.pos){
     while(dest.childElementCount>this.pages.length)dest.lastElementChild!.remove()
     this.pages.forEach((p,i)=>{
       let t=dest.children[i] as HTMLButtonElement|undefined
       if(!t){t=el('button','thumb');t.type='button';t.dataset.jump=String(i+1);dest.append(t)}
       this.toc.decorate(t,i)
-      if(t.dataset.v!==p.id&&(large||Math.abs(i-this.pos)<=20)){
+      if(t.dataset.v!==p.id&&(large||Math.abs(i-center)<=20)){
         t.dataset.v=p.id;t.replaceChildren()
         const mini=el('div','mini-page');mini.inert=true;mount(p,mini,true);t.append(mini)
         if(large)t.append(el('span','thumb-caption','第 '+(i+1)+' 页'))
@@ -330,18 +334,18 @@ export class LeafReader{
     }
   }
   private showMap(outline:boolean){
-    this.map.hidden=false;this.grid.hidden=outline;this.toc.switchView(outline)
+    this.ribbon.close();this.root.dataset.map='';this.map.hidden=false;this.grid.hidden=outline;this.toc.switchView(outline)
     this.toc.tab.setAttribute('aria-expanded',String(outline))
     this.body.inert=true;this.input.inert=true;this.refreshMap()
     ;(outline?this.toc.filter:this.toc.tiles).focus({preventScroll:true})
   }
   private hideMap(){
-    this.map.hidden=true;this.toc.clear();this.grid.replaceChildren()
+    this.ribbon.close();delete this.root.dataset.map;this.map.hidden=true;this.toc.clear();this.grid.replaceChildren()
     this.body.inert=false;this.input.inert=false;this.toc.tab.setAttribute('aria-expanded','false')
   }
   private jump(i:number,keep=false,align=true,follow=false){
     this.generation++;this.restoring=false
-    if(!keep)this.hideMap()
+    this.ribbon.close();if(!keep)this.hideMap()
     this.pos=i;this.following=follow;this.draw(align);this.remember()
   }
   private act(name:string){
@@ -363,6 +367,7 @@ export class LeafReader{
     if(!this.active)return
     const k=e.key,focus=(this.root.getRootNode() as ShadowRoot).activeElement
     const editing=focus===this.toc.filter
+    if((!editing||this.ribbon.visible)&&this.ribbon.keyboard(e))return
     if(k==='Escape'){
       if(!this.spread.cancel()){if(!this.map.hidden)this.act('close-map');else this.close()}
     }else if(k==='Tab'){
@@ -384,7 +389,7 @@ export class LeafReader{
     if(!this.current)return
     this.generation++;this.restoring=false
     this.current=undefined;this.pages=[];this.signature=''
-    this.spread.clear()
+    this.ribbon.close();this.spread.clear()
     this.tools.view()
     this.hideMap();this.root.remove()
     this.bar.replaceChildren();this.body.replaceChildren();delete this.body.dataset.v

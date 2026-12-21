@@ -3,7 +3,7 @@ import {chromium} from 'playwright'
 import {mkdtemp,readFile,writeFile,copyFile,mkdir,rm} from 'node:fs/promises'
 import {join,resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {output} from './paths.mjs'
+import {output,hitControl} from './paths.mjs'
 import {fixture} from './fixture.mjs'
 const dir=await mkdtemp(resolve('format-test-')),ext=join(dir,'unpacked')
 await mkdir(ext)
@@ -24,14 +24,14 @@ try{
   await ctx.route('https://**/*',r=>r.request().url().startsWith('https://chatgpt.com/c/fixture-')?
     r.fulfill({status:200,contentType:'text/html;charset=utf-8',body:site}):r.abort())
   const sw=ctx.serviceWorkers()[0]||await ctx.waitForEvent('serviceworker')
-  const book=ctx.pages()[0],root=book.locator('#folio-root'),act=k=>root.locator('[data-act="'+k+'"]').first().click()
+  const book=ctx.pages()[0],root=book.locator('#folio-root'),act=k=>hitControl(root,k)
   const saved=root.locator('.stage > .sheet .note-answer')
   const extract=async n=>n.evaluate(a=>[...a.querySelectorAll('.piece')].map(p=>[p.className,p.querySelector('.body').innerHTML]))
   await book.goto('https://chatgpt.com/c/fixture-original')
   await root.locator('.stage>.phone .folio-page .piece').first().waitFor()
   await act('home')
-  const initial=await root.locator('.stage>.phone .track>.thumb').allTextContents()
-  await act('ask')
+  const initial=await root.locator('.stage>.film .track>.thumb').allTextContents()
+  await act('page-ask')
   const pending=ctx.waitForEvent('page')
   await act('create-branch')
   const c=await pending,cr=c.locator('#folio-root'),reply=cr.locator('.branch-sheet .note-answer')
@@ -41,7 +41,7 @@ try{
   await c.locator('form .ProseMirror').press('Enter')
   await reply.locator('table').waitFor()
   await c.locator('[data-talvt-turn-state=in_progress]').waitFor({state:'detached'})
-  await cr.locator('.note-state').filter({hasText:'独立聊天'}).waitFor()
+  await cr.locator('.note-state').filter({hasText:'独立聊天'}).waitFor({state:'attached'})
   const before=await extract(reply)
   assert(before.length>=7)
   await goHome()
@@ -54,11 +54,11 @@ try{
     assert.equal(await saved.locator('pre code').textContent(),'one\n\n\n\n  two')
     assert.equal(await saved.locator('script,[href],[onclick],iframe,form,input').count(),0)
     assert.equal(await saved.locator('strong').textContent(),'半径')
-    assert.deepEqual(await root.locator('.stage>.phone .track>.thumb').allTextContents(),initial)
+    assert.deepEqual(await root.locator('.stage>.film .track>.thumb').allTextContents(),initial)
   }
   await verify()
   await act('save')
-  await act('page-notes')
+  await act('note')
   await verify()
   await book.reload()
   await saved.filter({hasText:'末句'}).waitFor()

@@ -1,4 +1,4 @@
-import {el,icon} from './render'
+import {el,btn} from './render'
 import {mount,type Page} from './pages'
 import type {Contents} from './contents'
 
@@ -7,9 +7,11 @@ type Options={
   blocked:()=>boolean
   commit:(index:number)=>void
   start:()=>void
+  notes?:(index:number)=>number
+  active?:(index:number)=>boolean
 }
 type Grab={id:number;x:number;y:number;t:number;lastX:number;lastT:number;speed:number;moved:boolean}
-type Cell={box:HTMLElement;body:HTMLElement;title:HTMLElement;caption:HTMLElement}
+type Cell={box:HTMLElement;body:HTMLElement;caption:HTMLButtonElement;tools?:HTMLElement}
 const clamp=(i:number,low:number,high:number)=>Math.max(low,Math.min(high,i))
 const number=(i:number)=>String(i).padStart(2,'0')
 
@@ -24,8 +26,8 @@ export function geometry(){
   return {zoom,step:393*zoom+gap,columns}
 }
 
-// Only the centre page has live commands. The passive neighbours reuse the
-// exact fragments, without fake editors, event handlers or native widgets.
+// All visible pages render the same passive fragments. A single delegated
+// handler resolves the requested original component or page-specific action.
 export class Spread{
   private layer=el('div','spread-layer')
   private counter=el('div','spread-counter')
@@ -41,9 +43,19 @@ export class Spread{
   private suppress=0
   private projected=-1
   private shift=0
+  private slot?:number
+  private label=btn('folio-number','定位书页','page-number','')
+  private tools?:HTMLElement
+  private size=0
   constructor(private surface:HTMLElement,private phone:HTMLElement,private rail:HTMLElement,
     private toc:Contents,private options:Options){
-    this.layer.setAttribute('aria-hidden','true')
+    this.phone.append(this.label)
+    this.label.removeAttribute('data-act')
+    this.label.dataset.locator=''
+    if(options.notes){
+      this.tools=this.controls(true)
+      phone.append(this.tools)
+    }
     this.counter.setAttribute('aria-hidden','true')
     surface.append(this.layer,this.counter)
     const signal=options.signal
@@ -51,7 +63,11 @@ export class Spread{
     this.layer.addEventListener('click',e=>{
       if(!(e.target instanceof Element)||this.grab||this.snap>=0||this.options.blocked()||e.button!==0)return
       const cell=e.target.closest<HTMLElement>('[data-neighbor]')
-      if(cell){e.stopPropagation();this.options.commit(Number(cell.dataset.neighbor)-1)}
+      if(!cell||cell.closest('[inert]'))return
+      if(!e.target.closest('button')&&window.getSelection()?.toString())return
+      this.select(Number(cell.dataset.neighbor)-1)
+      // Keep bubbling. The original target still owns its action/key even
+      // when the reader has now redrawn the focus decoration.
     })
     surface.addEventListener('pointerdown',e=>{
       if(e.button!==2||e.pointerType!=='mouse'||!e.isPrimary||e.buttons!==2||!belongs(e.target)||
@@ -121,6 +137,8 @@ export class Spread{
   resize(){
     this.cancel()
     this.layout=geometry()
+    if(this.size!==this.layout.columns)this.slot=undefined
+    this.size=this.layout.columns
     this.surface.style.setProperty('--zoom',String(this.layout.zoom))
     this.surface.dataset.columns=String(this.layout.columns)
     this.align()
@@ -128,7 +146,7 @@ export class Spread{
   }
   private get shown(){return Math.min(this.pages.length,this.layout.columns)}
   private first(index:number){
-    return clamp(index-Math.floor((this.shown-1)/2),0,this.pages.length-this.shown)
+    return clamp(index-Math.min(this.shown-1,this.slot??Math.floor((this.shown-1)/2)),0,this.pages.length-this.shown)
   }
   private center(index:number){
     return this.shown?(index-this.first(index)-(this.shown-1)/2)*this.layout.step:0
@@ -145,21 +163,83 @@ export class Spread{
     this.align()
     if(!this.grab?.moved&&this.snap<0)this.fill()
   }
+  select(index:number){
+    if(!Number.isInteger(index)||index<0||index>=this.pages.length)return
+    const first=this.first(this.index)
+    if(index>=first&&index<first+this.shown)this.slot=index-first
+    if(index!==this.index)this.options.commit(index)
+  }
+  recenter(){this.slot=undefined}
+  get column(){return this.slot}
+  restore(column?:number){
+    if(column!==undefined&&Number.isInteger(column)&&column>=0&&column<this.layout.columns)this.slot=column
+  }
+  mark(index=this.index){
+    this.surface.dataset.focus=String(index+1)
+    this.phone.classList.toggle('reading-focus',this.index===index)
+    for(const [i,c] of this.cells)c.box.classList.toggle('reading-focus',i===index)
+  }
+  private controls(primary:boolean){
+    const tools=el('div','page-tools')
+    const button=(action:string,title:string,symbol:string)=>{
+      const target=btn(action,title,'paper-action',symbol)
+      if(!primary){delete target.dataset.act;target.dataset.paperAct=action}
+      tools.append(target)
+      return target
+    }
+    button('note','本页便条','note')
+    const ask=button('page-ask','页边追问','ask')
+    ask.append(el('span','','追问'))
+    return tools
+  }
+  private badge(tools:HTMLElement,index:number){
+    const n=this.options.notes?.(index)||0
+    const note=tools.firstElementChild as HTMLButtonElement,ask=tools.lastElementChild as HTMLButtonElement
+    const name='第 '+(index+1)+' 页'
+    const text=n?name+' · '+n+' 张便条':name+' · 写便条'
+    note.title=text;note.setAttribute('aria-label',text)
+    note.classList.toggle('marked',n>0);note.classList.toggle('generating',!!this.options.active?.(index))
+    note.querySelector('b')?.remove()
+    if(n)note.append(el('b','',n<100?String(n):'99+'))
+    ask.title=name+' · 独立追问';ask.setAttribute('aria-label',ask.title)
+    tools.dataset.owner=String(index+1)
+  }
+  markers(){
+    if(this.tools){
+      this.tools.hidden=!this.pages.length
+      this.badge(this.tools,this.index)
+    }
+    for(const [i,cell] of this.cells)if(cell.tools)this.badge(cell.tools,i)
+  }
+  private number(el:HTMLElement,index:number){
+    const text=number(index+1)
+    el.parentElement?.style.setProperty('--folio-digits',Math.max(32,Math.ceil(text.length*9+12))+'px')
+    if(el.textContent!==text)el.textContent=text
+    el.title='第 '+(index+1)+' 页，共 '+this.pages.length+' 页 · 展开缩略图'
+    el.setAttribute('aria-label',el.title);el.dataset.locator=String(index+1)
+  }
   private make(i:number):Cell{
     const box=el('article','spread-page')
     box.dataset.neighbor=String(i+1)
-    const header=el('div','spread-head'),title=el('span'),caption=el('b')
-    header.append(title,caption)
-    const body=el('div','preview-page');body.inert=true
-    const footer=el('div','spread-foot')
-    footer.append(icon('chevron'),el('span','','单击切换 · 右键拖动翻页'))
-    box.append(header,body,footer)
+    const caption=btn('folio-number','定位书页','page-number','')
+    delete caption.dataset.act
+    const body=el('div','preview-page')
+    body.dataset.page=String(i+1)
+    const view=el('div','viewport');view.append(body)
+    box.append(view,caption)
+    const tools=this.options.notes?this.controls(false):undefined
+    if(tools)box.append(tools)
     this.layer.append(box)
-    return {box,body,title,caption}
+    return {box,body,caption,tools}
   }
   private fill(offset=0,moving=false){
     const {step}=this.layout
     const first=this.first(this.index)-offset/step
+    this.label.hidden=!this.pages.length
+    this.number(this.label,this.index)
+    this.phone.dataset.paper=String(this.index+1)
+    this.mark()
+    if(this.tools){this.tools.hidden=!this.pages.length;if(!moving)this.badge(this.tools,this.index)}
     // A single extra page on either side covers the spring and fast flicks.
     const extra=moving?1:0
     const lo=Math.max(0,Math.floor(first)-extra)
@@ -171,20 +251,20 @@ export class Spread{
       if(i===this.index)continue
       const exists=this.cells.get(i),cell=exists||this.make(i),p=this.pages[i]
       if(!exists)this.cells.set(i,cell)
-      const {box,body,title,caption}=cell
+      const {box,body,caption,tools}=cell
       if(box.dataset.v!==p.id){
-        mount(p,body,true)
+        mount(p,body)
         box.dataset.v=p.id
       }
       if(!moving||!exists){
         this.toc.decorate(box,i)
         const next=i>this.index
         box.dataset.dir=next?'next':'prev'
-        box.lastElementChild!.toggleAttribute('hidden',i!==(this.index<hi?this.index+1:this.index-1))
         box.style.left='calc(50% + '+(this.shift+(i-this.index)*step)+'px)'
-        title.textContent=box.title.split('  ·  ')[1]||(next?'后文':'前文')
-        caption.textContent=number(i+1)+' / '+number(this.pages.length)
-        box.title+=' · 单击切换，按住鼠标右键拖动'
+        this.number(caption,i)
+        box.removeAttribute('title')
+        box.setAttribute('aria-label','第 '+(i+1)+' 页，共 '+this.pages.length+' 页')
+        if(tools)this.badge(tools,i)
       }
     }
   }
@@ -247,7 +327,7 @@ export class Spread{
   }
   clear(){
     this.cancel()
-    this.pages=[];this.index=0
+    this.pages=[];this.index=0;this.slot=undefined
     this.layer.replaceChildren();this.cells.clear()
   }
 }

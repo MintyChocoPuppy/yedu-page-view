@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {chromium} from 'playwright'
 import {readFile} from 'node:fs/promises'
-import {output} from './paths.mjs'
+import {output,hitControl} from './paths.mjs'
 
 // Identical text, but a placeholder illustration is replaced by a much
 // taller SVG after the reader has started measuring the conversation.
@@ -15,8 +15,8 @@ try{
   await p.route('**/*',r=>r.request().url()==='https://example.test/geometry'?r.fulfill({body:demo,contentType:'text/html;charset=utf-8'}):r.abort())
   await p.goto('https://example.test/geometry')
   const h=p.locator('#folio-root'),s=h.locator('.stage > .phone .folio-page')
-  const rail=h.locator('.stage > .phone .track > .thumb')
-  const act=k=>h.locator('[data-act="'+k+'"]').click()
+  const rail=h.locator('.stage > .film .track > .thumb')
+  const act=k=>hitControl(h,k)
   const at=async i=>{await h.locator('.stage > .phone .folio-page[data-page="'+i+'"]').waitFor()}
   await at(1)
   await act('exit')
