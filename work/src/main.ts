@@ -321,12 +321,16 @@ function boot(){
     const turns=root?readTurns(root):[]
     const receipt=book.receive(turns,active)
     known=turns.map(t=>t.key)
+    if(book.hasPending&&mode==='read')return
     if(receipt.confirmed){
-      if(mode==='input')hideNative()
+      const inEditor=mode==='input'
+      if(inEditor)hideNative()
       following=receipt.confirmed.mode==='main'
       held=!following
       if(following)closeNote()
-      if(receipt.created)showNote(receipt.created)
+      // If the reader has already moved away, update the original page's
+      // marker without covering another page, note or the open directory.
+      if(receipt.created&&(inEditor||map.hidden&&!margin.visible&&book.page(receipt.created)===current))showNote(receipt.created)
     }
     busy=active&&!book.active
     if(mode==='input'){
@@ -411,6 +415,7 @@ function boot(){
   let openedKey=''
   function write(selected?:PickedText,threadNote?:Note){
     if(mode!=='read')return
+    if(book.hasPending){notify('正在等网页确认上一条提问');return}
     if((book.active||busy)&&selected){notify('这轮回复完成后可引用选文');return}
     closeMap();pick.reset();following=false
     const anchor=threadNote?{...threadNote.anchor,quote:''}:anchorFor(selected)
@@ -422,7 +427,8 @@ function boot(){
     mode='input'
   }
   function hideNative(){
-    writer.close();book.cancel();mode='read';layer.close();stage.hidden=false
+    if(mode==='input'&&book.hasPending&&!writer.submitted)book.cancel()
+    writer.close();mode='read';layer.close();stage.hidden=false
     const f=document.activeElement
     if(f instanceof HTMLElement&&f!==host)f.blur()
     stage.focus({preventScroll:true})

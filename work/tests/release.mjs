@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {chromium} from 'playwright'
-import {mkdtemp,readFile} from 'node:fs/promises'
-import {resolve} from 'node:path'
+import {mkdtemp,readFile,rm} from 'node:fs/promises'
+import {resolve,dirname} from 'node:path'
 import vm from 'node:vm'
 import {fileURLToPath} from 'node:url'
 import {output} from './paths.mjs'
@@ -97,4 +97,7 @@ assert.equal(await shell.count(),0)
 console.log('Long Unicode paragraphs rejoin exactly across '+take+' pages. Re-injection cleanly closed.')
 assert.deepEqual(errors,[])
 assert.ok(urls.every(u=>u==='chatgpt.com'))
-}finally{await ctx.close()}
+}finally{
+  await ctx.close()
+  if(dirname(profile)===process.cwd()&&profile.startsWith(resolve('test-profile-')))await rm(profile,{recursive:true,force:true,maxRetries:3})
+}

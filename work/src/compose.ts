@@ -39,7 +39,7 @@ export class Composer{
   private info=el('div','ask-info')
   private hint=el('div','ask-hint')
   private insert=btn('insert-quote','将所选原文追加到原生草稿','add-quote','')
-  private session?:{editor:HTMLElement;form:HTMLElement;intent:Intent;page:number;signal:AbortController;inserted:boolean;excerpt:string;whileBusy:boolean}
+  private session?:{editor:HTMLElement;form:HTMLElement;intent:Intent;page:number;signal:AbortController;inserted:boolean;excerpt:string;whileBusy:boolean;submitted:boolean}
   constructor(private layer:NativeLayer,private arm:(intent:Intent,text:string)=>void){
     this.main.append('继续正文');this.margin.append('页边追问')
     this.tabs.append(this.margin,this.main)
@@ -91,11 +91,17 @@ export class Composer{
     }
   }
   get valid(){return !!this.session?.editor.isConnected&&this.layer.valid}
+  // The site may clear the editor before inserting the new turn. Returning to
+  // the sheet in this interval must not cancel an already submitted request.
+  get submitted(){
+    const s=this.session
+    return !!s&&(s.submitted||!s.editor.isConnected||!hasText(s.editor))
+  }
   open(intent:Intent,page:number,excerpt:string,whileBusy:boolean){
     const editor=composer(),form=editor&&composerForm(editor)
     if(!editor||!form||this.session)return false
     const abort=new AbortController(),options={capture:true,signal:abort.signal}
-    this.session={editor,form,intent,page,signal:abort,inserted:false,excerpt,whileBusy}
+    this.session={editor,form,intent,page,signal:abort,inserted:false,excerpt,whileBusy,submitted:false}
     this.insert.textContent='追加引用'
     this.refresh()
     if(!this.layer.open({source:form,kind:'action',key:'composer'},page,{editor,tabs:this.tabs,info:this.info})){
@@ -106,7 +112,10 @@ export class Composer{
       if(!this.session||this.session.whileBusy||!hasText(editor))return
       this.arm({...this.session.intent},content(editor).trim())
     }
-    form.addEventListener('submit',queue,options)
+    form.addEventListener('submit',()=>{
+      if(this.session&&!this.session.whileBusy)this.session.submitted=true
+      queue()
+    },options)
     form.addEventListener('click',event=>{
       const action=event.target instanceof Element?event.target.closest('button,[role=button]'):null
       if(!action||action.matches('[disabled],[aria-disabled=true],[data-testid=stop-button],[aria-label*="停止"]'))return

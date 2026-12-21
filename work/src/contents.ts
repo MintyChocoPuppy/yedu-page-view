@@ -33,6 +33,7 @@ export class Contents{
   private selected=''
   private version=''
   private rows=new Map<string,HTMLElement>()
+  private countNotes?:(page:number)=>number
   private sourcePage=-1
   private filtered=''
   constructor(){
@@ -44,7 +45,11 @@ export class Contents{
     this.filter.setAttribute('aria-label','查找标题')
     this.filter.spellcheck=false
     this.directory.append(this.filter,this.list)
-    this.filter.addEventListener('input',()=>{this.render(this.sourcePage,false);this.list.scrollTop=0})
+    this.filter.addEventListener('input',()=>{
+      this.render(this.sourcePage,false)
+      if(this.countNotes)this.markNotes(this.countNotes)
+      this.list.scrollTop=0
+    })
   }
   build(pages:Page[]){
     const version=pages.map(p=>p.id).join('|')
@@ -78,6 +83,7 @@ export class Contents{
   }
   get count(){return this.entries.length}
   markNotes(count:(page:number)=>number){
+    this.countNotes=count
     for(const entry of this.entries){
       const row=this.rows.get(entry.key)
       if(!row)continue

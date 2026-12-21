@@ -1,9 +1,9 @@
 {
   "name": "folio-chat-reader",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "页读 · 手动打开的 ChatGPT 分页阅读器与本地演示",
   "scripts": {
-    "test": "node build.mjs && node tests/composer.mjs && node tests/continuity.mjs && node tests/followups.mjs && node tests/layers.mjs && node tests/diagrams.mjs && node tests/chapters.mjs && node tests/demo.mjs && node tests/virtual.mjs && node tests/release.mjs",
+    "test": "node build.mjs && node tests/composer.mjs && node tests/continuity.mjs && node tests/routing.mjs && node tests/followups.mjs && node tests/layers.mjs && node tests/diagrams.mjs && node tests/chapters.mjs && node tests/demo.mjs && node tests/virtual.mjs && node tests/release.mjs",
     "build": "node build.mjs",
     "typecheck": "tsc --noEmit"
   },

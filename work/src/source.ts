@@ -6,6 +6,7 @@ export interface Block {
   key: string
   kind: Kind
   source: HTMLElement
+  startsPrompt?: boolean
   target?: HTMLElement
   label?: string
   level?: number
@@ -324,8 +325,13 @@ export function readTurns(root: HTMLElement): Turn[] {
     const promptNode=node.matches(PROMPT)?node:node.querySelector<HTMLElement>(PROMPT)
     const bubble=promptNode?.querySelector<HTMLElement>('[data-user-message-bubble] .whitespace-pre-wrap,.whitespace-pre-wrap')||promptNode
     const prompt=bubble?(bubble.innerText||bubble.textContent||'').trim():undefined
+    // Newer paired turns can expose a plain text bubble with no user role.
+    // Keep its current typography, but give every new prompt its own boundary.
+    if(prompt!==undefined)blocks[0].startsPrompt=true
     const reply=blocks.filter(b=>!b.source.closest(PROMPT)&&b.kind!=='user')
-    const combined=!!promptNode&&(node.matches('[data-virtualized-turn]')||!!node.querySelector(ASSISTANT)||!!reply.length)
+    // Both a combined exchange and separate question/answer rows may be
+    // virtualized. Only a response boundary or real reply proves a pairing.
+    const combined=!!promptNode&&(!!node.querySelector(ASSISTANT)||!!reply.length)
     const turn:Turn = { key, blocks, node, prompt, reply, combined }
     matches.push(turn)
     seen.set(id, matches)

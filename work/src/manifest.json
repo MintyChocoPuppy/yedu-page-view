@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "页读 · 对话翻页",
   "description": "把 ChatGPT 对话按章节分页。在书页上直接使用原生输入框和互动组件，选中文字追问，便条随页保存在本机。",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "minimum_chrome_version": "114",
   "action": {"default_title": "打开或关闭页读"},
   "background": {"service_worker":"worker.js"},

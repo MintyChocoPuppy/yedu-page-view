@@ -121,15 +121,16 @@ export class Layout{
     // Only the first fragment uses the shorter available height under its title.
     for(let i=0;i<blocks.length;i++){
       const b=blocks[i]
-      if(b.kind==='user'&&group.length&&!group.at(-1)?.node.classList.contains('user'))finish()
+      if(group.length&&(b.startsPrompt||b.kind==='user'&&!group.at(-1)?.node.classList.contains('user')))finish()
       if(!lead(i)){for(const f of entries[i].parts)add(f);continue}
       let j=i,head=0
       while(j<blocks.length&&lead(j)){
+        if(j>i&&blocks[j].startsPrompt)break
         const n=entries[j].parts[0].height
         if(j!==i&&head+GAP+n>CAP-110)break
         head+=(head?GAP:0)+n;j++
       }
-      const hasBody=j<blocks.length&&!lead(j)&&blocks[j].kind!=='user'
+      const hasBody=j<blocks.length&&!lead(j)&&!blocks[j].startsPrompt&&blocks[j].kind!=='user'
       const body=hasBody?entries[j].parts[0].height:0
       const height=head+(hasBody?GAP+body:0)
       const onlyPrompt=group.length>0&&group.every(f=>f.node.classList.contains('user'))
