@@ -1,10 +1,10 @@
 import {request,cue,clean} from './fork'
 import {bookKey,draftPath} from './notes'
-import type {Fragment,Page} from './pages'
+import type {Fragment,Page,CardHeight} from './pages'
 
 // Store the identity of the first printed fragment and a short checksum, never
 // the text of the book. A numeric page alone is ambiguous in a virtual thread.
-export type Place={page:number;key:string;start:number;cue:string;offset?:number}
+export type Place={page:number;key:string;start:number;cue:string;offset?:number;cards?:CardHeight[]}
 const fingerprint=(f:Fragment)=>cue(clean(f.node.querySelector('.body')?.textContent||'').slice(0,48))
 export function position(pages:Page[],page:number,offset?:number):Place|undefined{
   const f=pages[page]?.parts[0]

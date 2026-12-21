@@ -134,7 +134,7 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor,resume:View|und
   let pending: {dir:number;keys:Set<string>;time:number}|null=null
   let pendingTarget:{key:string;time:number}|null=null
   let pendingPage:{note:Note;time:number}|null=null,restored=false
-  let bookmark:Place|undefined,seekAt=0,seekTried=false,lastPosition='',lastView=''
+  let bookmark:Place|undefined,seekAt=0,seekTried=false,lastPosition='',lastView='',hydrateTimer=0
   let incoming=select,connecting=false,syncing=false,returnUntil=0,transferring=false
   function saveView(){
     if(signal.aborted||route!==location.pathname||transferring)return
@@ -148,6 +148,7 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor,resume:View|und
     const offset=frames.find(f=>f.turn.blocks.some(b=>b.key===key))?.offset
     const place=position(panels,current,offset)
     if(!place)return
+    place.cards=layout.footprints()
     const id=JSON.stringify(place)
     if(id!==lastPosition){lastPosition=id;writePlace(place)}
   }
@@ -336,7 +337,7 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor,resume:View|und
     if(signal.aborted)return
     if(!transferring&&route===location.pathname)rememberView()
     life.abort();changes.disconnect();writer.close();layer.close();gate.close();leaf.close();book.store.flush();layout.clear();clearHighlight()
-    for(const id of [dirty,toastId,streamTimer])clearTimeout(id)
+    for(const id of [dirty,toastId,streamTimer,hydrateTimer])clearTimeout(id)
     frames=[];panels=[];blockMap.clear();book.live.clear()
     host.remove()
     if(DEMO&&!document.getElementById('folio-reopen')){
@@ -590,6 +591,7 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor,resume:View|und
     panels=layout.build(blocks);contents.build(panels);book.index(panels)
     const idx=(key:string,start=0)=>panels.findIndex(p=>p.parts.some(s=>s.key===key&&s.start===start))
     if(!readingStarted){
+      hydrateTimer=window.setTimeout(()=>{if(layout.release())schedule()},5000)
       following=busy
       const line=root.getBoundingClientRect().top+Math.min(160,root.clientHeight*.2)
       const firstHere=blocks.find(b=>b.source.getBoundingClientRect().bottom>=line)
@@ -885,6 +887,7 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor,resume:View|und
   void Promise.all([book.load(),readPlace()]).then(([,at])=>{
     if(signal.aborted)return
     bookmark=incoming?undefined:at
+    layout.prime(at?.cards)
     ready=true;sample();watch()
     if(!leaf.active&&!margin.visible)stage.focus({preventScroll:true})
     if(notice)notify(notice)

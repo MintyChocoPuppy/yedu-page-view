@@ -44,6 +44,17 @@ try{
   assert(passage.startsWith('本段是读者'))
   await act('exit')
   await mount(false)
+  assert.equal(await rail.count(),4,'reload immediately reserves the prior height')
+  assert.equal(await s.textContent(),passage)
+  await act('exit')
+  await p.evaluate(()=>{
+    const key='folio.place.book'
+    const at=JSON.parse(localStorage.getItem(key))
+    if(!at.cards?.length)throw Error('missing card height')
+    delete at.cards
+    localStorage.setItem(key,JSON.stringify(at))
+  })
+  await mount(false)
   assert.equal(await rail.count(),3)
   await p.locator('#live-graphic svg').evaluate(n=>n.setAttribute('viewBox','0 0 300 470'))
   await at(3)
@@ -60,6 +71,11 @@ try{
   assert.equal(await rail.count(),4)
   await act('next');await at(3)
   assert.equal(await s.textContent(),passage)
+  await act('exit')
+  await mount(false)
+  assert.equal(await rail.count(),4)
+  await rail.nth(3).waitFor({state:'detached',timeout:7500})
+  assert.equal(await rail.count(),3,'a permanently shorter card must release the placeholder')
   assert.deepEqual(errors,[])
-  console.log('Delayed SVG with identical text remeasured before interaction, bookmarked paragraph recovered, height locked only after actual interaction OK')
+  console.log('Warm and cold reload, delayed SVG with identical text, restored passage, interaction height lock and release of stale dimensions OK')
 }finally{await browser.close()}

@@ -55,13 +55,15 @@ async function accessPlace(c,m){
   const mark=v=>typeof v==='string'&&/^[0-9a-z-]{0,32}$/.test(v)
   if(p!==undefined&&(!p||!integer(p.page)||!integer(p.start)||!mark(p.key)||!mark(p.cue)||
       p.offset!==undefined&&!integer(p.offset)))throw Error('position')
+  if(p?.cards!==undefined&&(!Array.isArray(p.cards)||p.cards.length>192||
+      !p.cards.every(row=>Array.isArray(row)&&row.length===2&&mark(row[0])&&integer(row[1])&&row[1]>0&&row[1]<=652)))throw Error('cards')
   const db=await database()
   return new Promise((resolve,reject)=>{
     const tx=db.transaction(['notes','places'],p?'readwrite':'readonly')
     const notes=tx.objectStore('notes'),places=tx.objectStore('places')
     let read
     const apply=book=>{
-      if(p)places.put({book,id,place:{page:p.page,key:p.key,start:p.start,cue:p.cue,offset:p.offset}})
+      if(p)places.put({book,id,place:{page:p.page,key:p.key,start:p.start,cue:p.cue,offset:p.offset,cards:p.cards}})
       else read=places.get([book,id])
     }
     const q=notes.index('by-branch').get(c.book)

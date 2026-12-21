@@ -1,17 +1,46 @@
 import {makeBlock, markAsOpen, stamp} from './render'
+import {cue} from './fork'
 import type {Block} from './source'
 
 export const CAP=652, GAP=14
 export type Fragment={key:string,node:HTMLElement,height:number,start:number,version:number}
 export type Page={parts:Fragment[],used:number,id:string}
+export type CardHeight=[string,number]
 type Cached={stamp:string,kind:Block['kind'],parts:Fragment[],pinned?:boolean,variant?:{limit:number,parts:Fragment[]}}
 const clone=(node:HTMLElement)=>node.cloneNode(true) as HTMLElement
 // Measurement is independent of viewport zoom. Use a shadow-tree layout box at
 // the fixed line width even while the page rail or the native controls are open.
 export class Layout{
   private cache=new Map<string,Cached>()
+  private heights=new Map<string,number>()
+  private provisional=new Set<string>()
   private version=0
   constructor(private bench:HTMLElement){}
+  // During a reload reserve the previous card footprint without retaining
+  // any HTML or images. A changed/shorter card can shrink once hydrated.
+  prime(rows?:CardHeight[]){
+    if(!Array.isArray(rows))return
+    for(const row of rows.slice(0,192))if(Array.isArray(row)&&typeof row[0]==='string'&&
+      Number.isInteger(row[1])&&row[1]>0&&row[1]<=CAP)this.heights.set(row[0],row[1])
+  }
+  footprints():CardHeight[]{
+    const rows:CardHeight[]=[]
+    for(const [key,entry] of this.cache){
+      if(entry.kind==='card')rows.push([cue(key),entry.parts[0].height])
+      if(rows.length===192)break
+    }
+    return rows
+  }
+  release(){
+    this.heights.clear()
+    let dirty=false
+    for(const key of this.provisional){
+      const entry=this.cache.get(key)
+      if(entry&&!entry.pinned){this.cache.delete(key);dirty=true}
+    }
+    this.provisional.clear()
+    return dirty
+  }
   // The initial HTML can be a short skeleton that grows as the widget
   // hydrates. Reserve the size only once a real interaction starts. All
   // fragments of the same native quiz share that interaction.
@@ -33,7 +62,11 @@ export class Layout{
     if(node.hasAttribute('data-open')&&(block.quiz||!['text','user','list','quote','title'].includes(block.kind)||node.querySelector('img,video,canvas,iframe'))){
       // A revealed answer cannot push later pages down. The full, variable-height
       // card is always available on the original surface, including feedback.
-      const reserve=block.kind==='question'?268:0
+      const reserve=block.kind==='question'?268:block.kind==='card'?this.heights.get(cue(block.key))||0:0
+      if(block.kind==='card'&&limit===CAP){
+        if(reserve>total)this.provisional.add(block.key)
+        else this.provisional.delete(block.key)
+      }
       const fixed=(old?.pinned&&old.kind===block.kind?old.parts[0].height:undefined)??Math.min(CAP,Math.max(total,reserve))
       const h=Math.min(limit,fixed)
       node.style.height=h+'px'
@@ -167,7 +200,7 @@ export class Layout{
     this.bench.replaceChildren()
     return pages
   }
-  clear(){this.cache.clear();this.bench.replaceChildren()}
+  clear(){this.cache.clear();this.heights.clear();this.provisional.clear();this.bench.replaceChildren()}
 }
 export function mount(page:Page,box:HTMLElement,preview=false){
   box.replaceChildren(...page.parts.map(p=>{
