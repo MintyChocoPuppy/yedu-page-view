@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "页读 · 对话翻页",
+  "description": "把当前 ChatGPT 对话按 iPhone 14 Pro 比例分页。拖动缩略图回读，点选图表或测验回到原控件。",
+  "version": "0.1.0",
+  "minimum_chrome_version": "109",
+  "action": {"default_title": "打开或关闭页读"},
+  "background": {"service_worker":"worker.js"},
+  "permissions":["activeTab","scripting"],
+  "commands":{"_execute_action":{"suggested_key":{"default":"Alt+Shift+B"}}}
+}
