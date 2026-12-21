@@ -1,3 +1,4 @@
+import {shape,shapeStamp,forStorage,type Shape} from './archive'
 import type {Turn,Block} from './source'
 import type {Page} from './pages'
 
@@ -6,7 +7,7 @@ import type {Page} from './pages'
 export type Anchor={key:string;start:number;seed:string;page:number;quote:string;offset?:number}
 export type Span={from:number;to:number;level?:number;open?:boolean;kind?:Block['kind']}
 export type Destination={round:number;widget:number;kind?:Block['kind']}
-export type Exchange={keys:string[];question:string;answer:string;complete:boolean;paired:boolean;spans?:Span[]}
+export type Exchange={keys:string[];question:string;answer:string;complete:boolean;paired:boolean;layout?:Shape[];spans?:Span[]}
 export type Proof={prompt:string;head:string;text:string;end:string}
 export type BranchRef={path:string;origin:string;source:string;proof:Proof;root?:string;updated:number;parentTitle:string;pages:number;chapter:string}
 export type Note={id:string;type:'memo'|'chat';anchor:Anchor;created:number;body:string;exchanges:Exchange[];branch?:BranchRef}
@@ -23,22 +24,35 @@ const valid=(item:any):item is Note=>item&&typeof item.id==='string'&&typeof ite
 export const bookKey=()=>DEMO?'demo-3':location.pathname.match(/\/c\/([^/]+)/)?.[1]||''
 export const draftPath=(path:string)=>/\/c\/local-chatgpt(?:%3a|:)[a-z0-9_-]+\/?$/i.test(path)
 export const summary=(n:Note)=>n.type==='memo'?n.body:n.exchanges[0]?.question||(n.branch?'独立分支 · 待提问':'页边追问')
-// Store positions in plain text, not the original HTML. A reopened note can
-// rebuild its heading tree even when the native conversation isn't loaded.
+// Keep the plain text and offsets for older notes and for lightweight indexing.
 export function captureAnswer(pair:Exchange,blocks:Block[]){
   if(!blocks.length)return ''
-  const spans:Span[]=[]
+  const spans:Span[]=[],layout:Shape[]=[]
+  let widget=0,budget=260000
   let text=''
   for(const b of blocks){
     if(text.length>=100000)break
     const t=b.source.innerText?.trim()||b.source.textContent?.trim()||b.label||(b.target?'互动组件':'')
     if(!t)continue
+    if(budget>0&&layout.length<2400){
+      try{
+        const row=shape(b,b.target?widget:undefined)
+        budget-=JSON.stringify(row).length
+        if(budget>=0)layout.push(row)
+      }catch{budget=-1}
+    }else budget=-1
+    if(b.target)widget++
     if(text)text+='\n\n'
     const from=text.length
     text+=t
     if(from<100000&&(b.kind==='title'||b.target))spans.push({from,to:Math.min(text.length,100000),level:b.kind==='title'?b.level||1:undefined,open:!!b.target,kind:b.target?b.kind:undefined})
   }
-  if(text)pair.spans=spans
+  if(text){
+    if(pair.complete&&pair.answer&&text.length<pair.answer.length&&pair.answer.startsWith(text)&&pair.layout)return pair.answer
+    pair.spans=spans
+    if(layout.length&&text.length<=100000&&budget>=0)pair.layout=layout
+    else delete pair.layout
+  }
   return limit(text,100000)
 }
 const demoKey='folio.demo.v3.'
@@ -50,6 +64,7 @@ class Store{
   constructor(private status:(text:string)=>void){}
   private call(op:'list'|'save'|'remove',key?:string,note?:Note){
     if(!this.book)return Promise.reject(Error())
+    if(note?.exchanges.length)note={...note,exchanges:forStorage(note.exchanges)}
     if(DEMO){
       if(op==='list'){
         const items=Object.keys(localStorage).filter(k=>k.startsWith(demoKey)).map(k=>{
@@ -247,7 +262,17 @@ export class Notebook{
       if(t.prompt!==undefined)for(const k of pair.keys)this.mismatched.delete(k)
       if(this.mismatched.has(t.key))continue
       this.live.set(t.key,t)
-      if(pair===this.running?.pair||pair.complete)continue
+      if(pair===this.running?.pair)continue
+      if(pair.complete){
+        if(!pair.layout&&!streaming){
+          const copy={...pair}
+          const text=captureAnswer(copy,this.blocks(pair).filter(b=>b.source.isConnected))
+          if(copy.layout&&trim(text)===trim(pair.answer)){
+            pair.layout=copy.layout;pair.spans=copy.spans;pair.answer=text;this.record(item)
+          }
+        }
+        continue
+      }
       // Reopening the reader during a reply must restore the original link.
       // A separate assistant turn is associated only if directly adjacent to
       // the verified user message and no other exchange owns it.
@@ -313,8 +338,8 @@ export class Notebook{
         for(const k of pair.keys)if(this.live.get(k)?.prompt===undefined)this.live.delete(k)
         this.bind(item,pair,next);this.record(item)
       }
-      const text=this.backup(pair)
-      if(text&&text!==pair.answer){run.last=now;pair.answer=text;this.record(item)}
+      const prior=shapeStamp(pair),text=this.backup(pair)
+      if(text&&(text!==pair.answer||prior!==shapeStamp(pair))){run.last=now;pair.answer=text;this.record(item)}
       if(!streaming&&((!!pair.answer&&now-run.last>(run.streamSeen?500:1600))||
         (run.streamSeen&&now-run.last>4000)||now-run.at>45000)){
         pair.complete=!!pair.answer

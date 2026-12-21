@@ -1,5 +1,7 @@
 import {el,btn,makeBlock,stamp} from './render'
 import {Notebook,summary,type Note,type Anchor} from './notes'
+import {renderArchive,shapeStamp} from './archive'
+import type {Destination} from './notes'
 import type {Block} from './source'
 
 const short=(s:string,max:number)=>s.length>max?s.slice(0,max)+'…':s
@@ -31,6 +33,8 @@ export class Margin{
   private expanded=btn('expand-note','放大或还原便条','ic','open')
   private returning?:HTMLElement
   private cachedBlocks=new Map<string,Block>()
+  private links=new Map<string,Destination>()
+  destination(key:string){return this.links.get(key)}
   private follow=true
   constructor(private collection:Notebook,private changed:()=>void){
     this.panel.hidden=this.edge.hidden=this.list.hidden=true
@@ -113,7 +117,7 @@ export class Margin{
     this.collection.store.flush()
     this.active=undefined;this.panel.hidden=true;this.panel.classList.remove('enlarged')
     this.expanded.setAttribute('aria-pressed','false');this.text.value='';this.quote.textContent=''
-    this.answers.replaceChildren();this.cachedBlocks.clear()
+    this.answers.replaceChildren();this.cachedBlocks.clear();this.links.clear()
     this.returning?.focus({preventScroll:true});this.returning=undefined
   }
   async erase(){
@@ -149,13 +153,14 @@ export class Margin{
       pending?'正在生成，翻页后仍会继续…':!this.collection.local?'本地存储不可用，本次打开期间保留':
       n.type==='memo'?'自动保存在本机':n.branch?'独立分支 · 点「原件」操作互动组件':'本机保存文字 · 问答也保留在原对话'
     if(n.type!=='chat')return
+    if(n.branch&&!this.pendingConfirm&&n.exchanges.some(e=>e.complete&&!e.layout))this.sub.textContent='旧版文字摘录 · 打开「原件」后可恢复可用的格式'
     const parts=n.exchanges.map(e=>n.branch?[]:this.collection.blocks(e))
-    const signature=n.exchanges.map((e,i)=>e.question+'|'+e.answer+'|'+parts[i].map(b=>stamp(b)+b.source.isConnected).join()).join('|')+pending
+    const signature=n.exchanges.map((e,i)=>e.question+'|'+e.answer+'|'+shapeStamp(e)+'|'+parts[i].map(b=>stamp(b)+b.source.isConnected).join()).join('|')+pending
     if(signature===this.last)return
     this.last=signature
     const scroll=this.answers.scrollTop
     const content=document.createDocumentFragment()
-    this.cachedBlocks.clear()
+    this.cachedBlocks.clear();this.links.clear()
     if(n.branch&&!n.exchanges.length)content.append(el('div','room-empty','已连接独立分支。点击「继续追问」开始讨论。'))
     for(const [i,pair] of n.exchanges.entries()){
       const q=el('p','note-question',pair.question)
@@ -169,8 +174,8 @@ export class Margin{
         }
       }else{
         const busy=pending&&i===n.exchanges.length-1
-        a.append(el('div','saved-answer',pair.answer||(busy?'等待回复…':'回答尚未载入，可稍后在原对话查看。')))
-        if(pair.answer&&!busy&&!n.branch)a.append(el('small','fallback-hint','本地文字副本 · 原组件随对话加载'))
+        const structured=renderArchive(a,n,i,busy?'等待回复…':'回答尚未载入，可稍后在原对话查看。',this.links)
+        if(!structured&&pair.answer&&!busy&&!n.branch)a.append(el('small','fallback-hint','本地文字副本 · 原组件随对话加载'))
       }
       content.append(q,a)
     }

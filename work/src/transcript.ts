@@ -1,3 +1,4 @@
+import {shapeStamp,forStorage} from './archive'
 import type {Block,Turn} from './source'
 import {captureAnswer,draftPath,type Note,type Exchange} from './notes'
 import {clean,matchesTurn,request} from './fork'
@@ -36,7 +37,7 @@ export class Transcript{
     clearTimeout(this.timer);this.timer=0
     if(this.saving||!this.dirty||draftPath(this.note.branch!.path))return
     this.dirty=false;this.saving=true
-    void request('saveReply',{id:this.note.id,exchanges:this.note.exchanges,parentTab:this.parent()}).then(result=>{
+    void request('saveReply',{id:this.note.id,exchanges:forStorage(this.note.exchanges),parentTab:this.parent()}).then(result=>{
       this.saving=false
       if(result.ok){this.failures=0;this.savingFailed=false;this.note.branch!.updated=result.updated}
       else{
@@ -74,9 +75,9 @@ export class Transcript{
         if(user.prompt===undefined&&match>=0&&user.reply.length){
           const current=pairs[match]
           this.mounted.set(current,user.reply)
-          const answer=captureAnswer(current,user.reply)
+          const prior=shapeStamp(current),answer=captureAnswer(current,user.reply)
           const complete=!!answer&&!streaming
-          if(answer&&(answer!==current.answer||complete!==current.complete)){current.answer=answer;current.complete=complete;modified=true}
+          if(answer&&(answer!==current.answer||complete!==current.complete||prior!==shapeStamp(current))){current.answer=answer;current.complete=complete;modified=true}
           next=match+1
         }
         continue
@@ -102,10 +103,10 @@ export class Transcript{
       }
       if(parts.length){
         this.mounted.set(pair,parts)
-        const old=JSON.stringify(pair.spans)
+        const old=shapeStamp(pair)
         const answer=captureAnswer(pair,parts)
         const complete=!!answer&&(!streaming||i<rows.length-1)
-        if(answer&&(answer!==pair.answer||complete!==pair.complete||JSON.stringify(pair.spans)!==old)){
+        if(answer&&(answer!==pair.answer||complete!==pair.complete||shapeStamp(pair)!==old)){
           pair.answer=answer;pair.complete=complete;modified=true
         }
       }

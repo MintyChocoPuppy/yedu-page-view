@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "页读 · 对话翻页",
   "description": "按章节分页阅读 ChatGPT 对话。宽屏并排翻页，右键拖动。正文和独立分支便条分别记住阅读位置。",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "minimum_chrome_version": "114",
   "action": {"default_title": "打开或关闭页读"},
   "background": {"service_worker":"worker.js"},

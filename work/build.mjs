@@ -1,4 +1,5 @@
 import {build} from 'esbuild'
+import {safari} from './safari.mjs'
 import {copyFile,readFile,writeFile,mkdir} from 'node:fs/promises'
 import {fileURLToPath} from 'node:url'
 import {join} from 'node:path'
@@ -15,7 +16,7 @@ const bridge=await readFile('src/bridge.js','utf8')
 await writeFile(join(ext,'worker.js'),worker+'\nif(chrome.runtime?.onMessage&&chrome.tabs?.onCreated){\n'+bridge+'\n}\n')
 const {version}=JSON.parse(await readFile('src/manifest.json','utf8'))
 const bundle=async demo=>(await build({
-  entryPoints:['src/main.ts'],define:{DEMO:String(demo),VERSION:JSON.stringify(version)},loader:{'.css':'text'},
+  entryPoints:['src/main.ts'],define:{DEMO:String(demo),SAFARI:'false',USERSCRIPT:'false',VERSION:JSON.stringify(version)},loader:{'.css':'text'},
   platform:'browser',target:['chrome114'],charset:'utf8',bundle:true,write:false,format:'iife',legalComments:'none'
 })).outputFiles[0].text
 await writeFile(join(ext,'reader.js'),await bundle(false))
@@ -24,4 +25,5 @@ if(!original.includes('<!--READER-->'))throw Error('missing demo slot')
 const script=await bundle(true)
 const html=original.replace('<!--READER-->',()=>'<script>\n'+script.replace(/<\/script/gi,'<\\/script')+'\n</script>')
 await writeFile(join(out,'翻页学习·本地演示.html'),html)
-console.log('TypeScript OK. Extension & local demo ready.')
+await safari(out,version,worker,bridge)
+console.log('TypeScript OK. Chrome extension, offline demo and both iPhone packages ready.')

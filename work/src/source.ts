@@ -6,6 +6,8 @@ export interface Block {
   key: string
   kind: Kind
   source: HTMLElement
+  // Only set by the passive note decoder. The detached source is never live.
+  archived?: string
   startsPrompt?: boolean
   target?: HTMLElement
   label?: string

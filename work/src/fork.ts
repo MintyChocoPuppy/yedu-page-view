@@ -1,3 +1,4 @@
+import {encode,decode,type Part} from './passive'
 import {btn,el} from './render'
 import {readTurns,findRoot,sourceLink,type Turn} from './source'
 import type {Note,Proof} from './notes'
@@ -85,34 +86,6 @@ export function navLink(path:string,origin?:Turn){
 // The background is serialized only from the reader's passive book page,
 // sent directly between extension contexts and never written to IndexedDB.
 export type Paper={number:number;total:number;chapter:string;name:string;nodes:Part[];near:[number,Part[]][]}
-type Part=string|[string,[string,string][],Part[]]
-const tags=new Set('div span b i em strong cite sub sup mark small u del s kbd br hr blockquote pre code ol ul li dl dt dd p table thead tbody tfoot tr th td caption figure figcaption h1 h2 h3 h4 h5 h6 img svg g path rect circle ellipse text tspan polyline polygon line'.split(' '))
-const svgTags=new Set('svg g path rect circle ellipse text tspan polyline polygon line'.split(' '))
-const attrs=/^(class|alt|dir|rowspan|colspan|start|data-(k|level|diagram|edge|align|justify|fill|weight|sized|tone|connector|open)|d|x|y|dx|dy|cx|cy|r|rx|ry|viewBox|width|height|points|transform|stroke-width|fill|stroke|opacity|font-size|text-anchor|x1|y1|x2|y2)$/
-const inline=/^(height|width|aspect-ratio|background-color|color|--columns)$/
-function encode(n:Node,mini:boolean):Part{
-  if(n.nodeType===3)return n.textContent||''
-  if(!(n instanceof Element)||!tags.has(n.localName))return ''
-  const a:[string,string][]=[]
-  for(const attr of n.attributes)if(attrs.test(attr.name))a.push([attr.name,attr.value])
-  if(n instanceof HTMLElement)for(const k of n.style)if(inline.test(k))a.push(['~'+k,n.style.getPropertyValue(k)])
-  if(!mini&&n instanceof HTMLImageElement&&n.src.length<350000&&n.src.startsWith('data:image/'))a.push(['src',n.src])
-  return [n.localName,a,[...n.childNodes].map(c=>encode(c,mini))]
-}
-function decode(part:Part):Node{
-  if(typeof part==='string')return document.createTextNode(part)
-  const [name,properties,children]=part
-  if(!tags.has(name))return document.createTextNode('')
-  const n=svgTags.has(name)?document.createElementNS('http://www.w3.org/2000/svg',name):document.createElement(name)
-  for(const [k,v] of properties){
-    if(k==='src'&&name==='img'&&/^data:image\/(png|jpeg|webp|avif|gif|svg\+xml)[;,]/i.test(v)){n.setAttribute(k,v);continue}
-    if(/[<>\\]|url\s*\(|var\s*\(/i.test(v))continue
-    if(k.startsWith('~')&&inline.test(k.slice(1)))n.style.setProperty(k.slice(1),v)
-    else if(attrs.test(k))n.setAttribute(k,v)
-  }
-  for(const child of children)n.append(decode(child))
-  return n
-}
 export function paper(sheet:HTMLElement,rail:HTMLElement,name:string,chapter:string):Paper{
   const number=Number(sheet.dataset.page)||1
   const nodes=[...sheet.children].map(n=>encode(n,false))
@@ -127,7 +100,7 @@ export function paper(sheet:HTMLElement,rail:HTMLElement,name:string,chapter:str
   return view
 }
 export function restorePaper(p:Paper,sheet:HTMLElement,rail:HTMLElement){
-  sheet.replaceChildren(...p.nodes.map(decode));sheet.dataset.page=String(p.number)
+  sheet.replaceChildren(...p.nodes.map(p=>decode(p)));sheet.dataset.page=String(p.number)
   rail.replaceChildren()
   const near=new Map(p.near)
   for(let i=0;i<Math.min(p.total,10000);i++){
@@ -137,7 +110,7 @@ export function restorePaper(p:Paper,sheet:HTMLElement,rail:HTMLElement){
     const items=active?p.nodes:near.get(i)
     if(items){
       const mini=el('div','mini-page');mini.inert=true
-      mini.append(...items.map(decode));t.append(mini)
+      mini.append(...items.map(p=>decode(p)));t.append(mini)
     }
     rail.append(t)
   }
@@ -210,6 +183,7 @@ export class ForkGate{
     this.panel.setAttribute('aria-label','创建独立分支')
     const top=el('div','fork-top'),bottom=el('div','fork-footer')
     const mark=el('span','','页边追问')
+    this.settings.hidden=SAFARI
     this.settings.append('衔接设置')
     this.attach.append('关联已有分支')
     this.main.append('继续正文');this.cancel.append('返回书页')
@@ -232,6 +206,7 @@ export class ForkGate{
   async status(){
     const access=await request('permission')
     if(!this.item||this.waiting)return
+    if(SAFARI){this.mode.textContent='仅在 Safari 网页中操作。若另开标签页，请在新页点「页读」接入。';return}
     this.mode.textContent=access.auto?'已开启自动衔接，分支加载后将恢复原页。':'当前标签页会自动衔接。若另开标签页，请在新页点页读或按 Alt + Shift + B。'
   }
   open(p:Proposal){
@@ -293,6 +268,7 @@ export class ForkGate{
     this.waiting=Date.now()
     this.detail.textContent=manual?'在同一窗口的另一个标签页打开已有分支，然后点页读或按 Alt + Shift + B。只接入从这条回答分出的聊天。':
       '正在核对分支来源。核对完成后，原生输入框会在当前书页上方打开。'
+    if(SAFARI)this.detail.textContent=manual?'在 Safari 打开对应分支，点「页读」。需能核对原回答和来源。':'等待网页创建分支。另开标签页后可点「页读」接入。'
     if(manual)this.mode.textContent='这一步不会创建聊天。若分支已开启页读，请先关闭再打开。'
     this.title.textContent='正在等待分支接入'
     this.action.textContent=manual?'等待已有分支…':'等待新分支…'

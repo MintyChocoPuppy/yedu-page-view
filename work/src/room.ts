@@ -1,3 +1,4 @@
+import {renderArchive,shapeStamp} from './archive'
 import css from './reader.css'
 import {btn,el,makeBlock,stamp} from './render'
 import {findRoot,readTurns,streaming,composer,type Block} from './source'
@@ -115,7 +116,7 @@ export function openRoom(data:{item:Note;preview?:Paper;show:string;target?:Dest
   function render(){
     updateStatus()
     const sets=n.exchanges.map(e=>history.blocks(e))
-    const signature=JSON.stringify(n.exchanges.map((e,i)=>[e.question,e.answer,sets[i].map(b=>[stamp(b),b.source.isConnected])]))+history.active
+    const signature=JSON.stringify(n.exchanges.map((e,i)=>[e.question,e.answer,shapeStamp(e),sets[i].map(b=>[stamp(b),b.source.isConnected])]))+history.active
     if(prior===signature)return
     prior=signature
     const top=replies.scrollTop,frag=document.createDocumentFragment()
@@ -131,8 +132,8 @@ export function openRoom(data:{item:Note;preview?:Paper;show:string;target?:Dest
       if(parts.length&&parts.every(b=>b.source.isConnected)){
         for(const b of parts){live.set(b.key,b);a.append(makeBlock(b))}
       }else{
-        a.append(el('div','saved-answer',pair.answer||(history.active?'正在生成回复…':'原回复尚未载入。')))
-        if(pair.answer)a.append(el('small','fallback-hint','本机文字副本 · 互动需载入原件'))
+        const structured=renderArchive(a,n,i,history.active?'正在生成回复…':'原回复尚未载入。')
+        if(!structured&&pair.answer)a.append(el('small','fallback-hint','本机文字副本 · 互动需载入原件'))
       }
       frag.append(q,a)
     }

@@ -247,10 +247,20 @@ async function visit(client,item,path,show,preview,here,target,hints,op,fields){
     if(!known&&(found.pendingUrl||found.url))continue
     if(await tryLive(tab))return {ok:true,reused:true}
     const saved=records.find(r=>r.tab===tab&&r.path===path)
-    if(!known&&!saved&&prior?.candidate!==tab)continue
     const ticket={id,parent:client,expected:path,show,preview,target,candidate:tab,until:Date.now()+120000,
       ready:true,anchor:transient(client.book)?item.anchor:undefined}
     trips.set(id,ticket)
+    if(!known){
+      const reply=await sendTab(tab,path,'wake')
+      if(reply?.ok){
+        await focusTab(tab);openTabs.set(key,tab)
+        return {ok:true,reused:true}
+      }
+      if(!saved&&prior?.candidate!==tab){
+        if(trips.get(id)===ticket)trips.delete(id)
+        continue
+      }
+    }
     let attached=false
     try{attached=await attachReader(tab,path)}catch{
       if(!known){

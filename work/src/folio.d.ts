@@ -1,5 +1,7 @@
 declare module '*.css' { const style: string; export default style; }
 declare const DEMO: boolean;
+declare const SAFARI: boolean;
+declare const USERSCRIPT: boolean;
 declare const VERSION:string
 declare const chrome:{runtime:{
   sendMessage:(message:unknown)=>Promise<{ok:boolean;items?:unknown[];[name:string]:any}>

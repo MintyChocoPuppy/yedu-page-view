@@ -137,6 +137,20 @@ export class NativeLayer{
       this.position()
       resize.observe(target)
       window.addEventListener('resize',()=>this.position(),{signal})
+      if(SAFARI&&writing&&window.visualViewport){
+        const adjust=()=>{
+          const v=window.visualViewport!
+          if(!this.state||v.scale!==1)return
+          const inset=Math.max(0,innerHeight-v.height-v.offsetTop)
+          rule.setProperty('bottom',px(Math.round(inset+Math.min(56,Math.max(12,v.height*.07)))),'important')
+          rule.setProperty('max-height',px(Math.max(70,v.height-145)),'important')
+          ;(sheet.cssRules[3] as CSSStyleRule)?.style?.setProperty('max-height',px(Math.max(48,Math.min(210,v.height-192))),'important')
+          this.position()
+        }
+        window.visualViewport.addEventListener('resize',adjust,{signal})
+        window.visualViewport.addEventListener('scroll',adjust,{signal})
+        adjust()
+      }
       target.addEventListener('scroll',()=>this.scrolled(),{signal,passive:true})
       target.addEventListener('toggle',()=>{if(!this.valid&&this.state)this.onReturn()},{signal})
       ;(writing?.editor||this.resume).focus({preventScroll:true})

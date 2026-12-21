@@ -1,3 +1,4 @@
+import {iphone} from './iphone'
 import {Composer,SelectionTools,type PickedText} from './compose'
 import {Notebook,bookKey,draftPath,type Anchor,type Note,type Destination} from './notes'
 import {ForkGate,checkCandidate,listen,menuFor,paper,proof,request,supported,navLink} from './fork'
@@ -783,6 +784,8 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor,resume:View|und
     if(t.dataset.jump)go(Number(t.dataset.jump)-1)
     if(t.dataset.open){
       if(document.getSelection()?.toString())return
+      const dest=margin.destination(t.dataset.open)
+      if(dest&&margin.item?.branch&&note.contains(t)){void enterBranch(margin.item,'full',dest);return}
       const b=margin.block(t.dataset.open)??blockMap.get(t.dataset.open);if(b)openBlock(b)
     }
   })
@@ -893,7 +896,20 @@ function boot(select='',notice='',main=false,draftAnchor?:Anchor,resume:View|und
     if(notice)notify(notice)
   })
 }
-const runtime=globalThis as typeof globalThis & {__folioAutoStart?:{path:string;until:number}}
+const runtime=globalThis as typeof globalThis & {__folioAutoStart?:{path:string;until:number};__folioWake?:RuntimeReceiver}
+// When only the toolbar permission is available, the worker may no longer see
+// this tab's URL after the book closes. A request from this same extension
+// can reconnect this document for an explicit return to the identical chat.
+if(supported()&&chrome.runtime.onMessage&&!runtime.__folioWake){
+  runtime.__folioWake=(m,sender,respond)=>{
+    if(sender.id!==chrome.runtime.id||m?.scope!=='folio-branch-1'||m.op!=='wake'||
+      location.origin!=='https://chatgpt.com'||m.path!==location.pathname||!bookKey()||document.getElementById(ROOT))return
+    respond({ok:true})
+    void launch()
+  }
+  chrome.runtime.onMessage.addListener(runtime.__folioWake)
+}
 const auto=runtime.__folioAutoStart
 delete runtime.__folioAutoStart
-if(!auto||auto.until>=Date.now()&&auto.path===location.pathname&&!document.getElementById(ROOT))void launch()
+if(SAFARI)iphone(launch)
+else if(!auto||auto.until>=Date.now()&&auto.path===location.pathname&&!document.getElementById(ROOT))void launch()

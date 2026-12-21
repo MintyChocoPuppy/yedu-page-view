@@ -143,6 +143,7 @@ export const nativeLabel=(b:Block)=>{
 }
 export function stamp(b:Block){
   const n=b.source
+  if(b.archived!==undefined)return 'archive|'+b.level+'|'+b.archived
   const bits=[b.kind,b.diagram||'',String(b.level||''),String(b.quiz?.index??''),b.label||'',n.textContent||'']
   if(b.target||b.diagram)for(const c of n.querySelectorAll('svg,[data-d-component],canvas,iframe')){
     bits.push(c.localName,c.getAttribute('data-d-component')||'',c.getAttribute('viewBox')||'',
@@ -160,8 +161,11 @@ export function makeBlock(b:Block){
   box.dataset.key=b.key
   const body=el('div','body')
   if(b.diagram)box.dataset.diagram=b.diagram
-  const content=copy(b.source,!!b.diagram)
-  if(content)body.append(content)
+  if(b.archived!==undefined)body.append(...[...b.source.childNodes].map(c=>c.cloneNode(true)))
+  else {
+    const content=copy(b.source,!!b.diagram)
+    if(content)body.append(content)
+  }
   if(!body.textContent?.trim()&&!body.querySelector('svg,img,hr,.range'))body.textContent=b.label||nativeLabel(b)
   if(b.kind==='title')box.dataset.level=String(b.level||2)
   box.append(body)

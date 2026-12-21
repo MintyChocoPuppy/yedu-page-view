@@ -337,7 +337,10 @@ button:disabled{opacity:.24;cursor:default}
 .note-answer .title,.note-answer .title[data-level="1"]{font-size:17px}
 .note-answer .question .open-label{position:static}
 .note-answer .question .body{max-height:none}
-.note-answer .saved-answer{white-space:pre-wrap}
+.note-answer .saved-answer{white-space:pre-wrap;display:flex;flex-direction:column;gap:12px;min-width:0}
+.note-answer .formatted{white-space:normal}
+.legacy-heading{font-weight:650;font-size:17px}
+.legacy-code{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .note-answer .fallback-hint{padding:0;color:#bab0ca}
 .note-index{flex:1;min-height:0;display:flex;flex-direction:column;padding:12px;gap:9px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
 .note-row{width:100%;align-items:stretch;flex-direction:column;text-align:left;padding:12px 14px;gap:5px;border:1px solid #34313c;background:#1e1c23;border-radius:14px;font-size:14px;line-height:1.5;overflow-wrap:anywhere}

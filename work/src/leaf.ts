@@ -1,3 +1,4 @@
+import {recover,legacyText} from './archive'
 import {Contents} from './contents'
 import {Layout,mount,type Page} from './pages'
 import type {Block} from './source'
@@ -194,12 +195,21 @@ export class LeafReader{
           blocks.push({...b,key,startsPrompt:false,level:b.kind==='title'?Math.min(6,(b.level||1)+1):undefined})
         }
       }else if(pair.answer){
+        const rows=recover(pair,i,!!n.branch)
+        if(rows){
+          for(const {block,destination} of rows){
+            const key='leaf:'+serial++
+            if(destination)this.saved.set(key,destination)
+            blocks.push({...block,key,level:block.kind==='title'?Math.min(6,(block.level||1)+1):undefined})
+          }
+          continue
+        }
         let start=0,widget=0
         const output=(s:string)=>{for(const p of s.split(/\n{2,}/))plain(p)}
         for(const span of pair.spans||[]){
           if(span.from<start||span.to>pair.answer.length||span.to<=span.from)continue
           output(pair.answer.slice(start,span.from))
-          plain(pair.answer.slice(span.from,span.to),span.level?Math.min(6,span.level+1):undefined,
+          plain(span.kind==='code'?pair.answer.slice(span.from,span.to):legacyText(pair.answer.slice(span.from,span.to)),span.level?Math.min(6,span.level+1):undefined,
             span.open?{round:i,widget:widget++,kind:span.kind}:undefined)
           start=span.to
         }
@@ -252,7 +262,7 @@ export class LeafReader{
     const live=n.exchanges.map(e=>this.tools.blocks(e))
     const pending=this.tools.pending(n)
     this.input.disabled=pending
-    const signature=JSON.stringify([n.body,n.exchanges.map((e,i)=>[e.question,e.answer,e.spans,live[i].map(b=>[stamp(b),b.source.isConnected])]),pending])
+    const signature=JSON.stringify([n.body,n.exchanges.map((e,i)=>[e.question,e.answer,e.spans,e.layout,live[i].map(b=>[stamp(b),b.source.isConnected])]),pending])
     if(signature===this.signature)return
     this.signature=signature
     const anchor=this.pages[this.pos]?.parts[0]
